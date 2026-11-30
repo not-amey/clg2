@@ -10,6 +10,7 @@ const loginLimiter = rateLimit({
     max: 5, // Max 5 failed attempts per 5 minutes
     standardHeaders: true,
     legacyHeaders: false,
+    skipSuccessfulRequests: true,
     handler: (req, res) => {
         const lockUntil = new Date(Date.now() + LOCKOUT_MS).toISOString();
         return res.status(429).json({

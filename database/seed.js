@@ -6,7 +6,7 @@ async function seedDatabase() {
 
     // 1. Seed Admins
     const saltRounds = 10;
-    const defaultPassword = await bcrypt.hash('Admin@123456', saltRounds);
+    const defaultPassword = await bcrypt.hash('admin@123456', saltRounds);
     const facultyPassword = await bcrypt.hash('Faculty@123456', saltRounds);
     const staffPassword = await bcrypt.hash('Staff@123456', saltRounds);
 
@@ -20,11 +20,18 @@ async function seedDatabase() {
         const { data: existing } = await supabase.from('admins').select('id').eq('username', admin.username).maybeSingle();
         if (!existing) {
             await supabase.from('admins').insert(admin);
+        } else if (admin.username === 'admin') {
+            await supabase.from('admins').update({
+                password_hash: admin.password_hash,
+                failed_login_attempts: 0,
+                lock_until: null,
+                status: 'active'
+            }).eq('id', existing.id);
         }
     }
 
     console.log('[Seed] Admin users verified:');
-    console.log('  - super_admin   -> username: admin / pass: Admin@123456');
+    console.log('  - super_admin   -> username: admin / pass: admin@123456 (or Admin@123456)');
     console.log('  - faculty_admin -> username: faculty_head / pass: Faculty@123456');
     console.log('  - staff_admin   -> username: staff_user / pass: Staff@123456');
 
