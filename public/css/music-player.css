@@ -78,11 +78,11 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: transform 0.25s ease;
+    transition: box-shadow 0.25s ease;
 }
 
 .rmp-emblem-wrap:hover {
-    transform: scale(1.05);
+    box-shadow: 0 4px 16px rgba(212, 175, 55, 0.35);
 }
 
 .rmp-emblem-img {
@@ -228,12 +228,11 @@
 .rmp-btn:hover {
     background: #ffffff;
     color: var(--college-gold-dark);
-    transform: scale(1.08);
     box-shadow: 0 4px 10px rgba(15, 33, 55, 0.15);
 }
 
 .rmp-btn:active {
-    transform: scale(0.95);
+    opacity: 0.85;
 }
 
 /* Play/Pause Main Hero Button */
@@ -310,11 +309,10 @@
     border-radius: 999px;
     cursor: pointer;
     overflow: hidden;
-    transition: height 0.2s ease;
 }
 
 .rmp-progress-track:hover {
-    height: 8px;
+    background: rgba(31, 58, 95, 0.18);
 }
 
 .rmp-progress-fill {
@@ -415,7 +413,6 @@
 }
 
 .rmp-volume-slider::-webkit-slider-thumb:hover {
-    transform: scale(1.2);
     background: var(--college-gold);
 }
 
