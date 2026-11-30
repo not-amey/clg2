@@ -52,12 +52,6 @@
                 <div class="rmp-info">
                     <div class="rmp-title-row">
                         <span class="rmp-song-title">Rayat Geet</span>
-                        <span class="rmp-badge">संस्था गीत</span>
-                        <div class="rmp-equalizer" aria-hidden="true">
-                            <span class="rmp-eq-bar"></span>
-                            <span class="rmp-eq-bar"></span>
-                            <span class="rmp-eq-bar"></span>
-                        </div>
                     </div>
                     <div class="rmp-artist">रयत शिक्षण संस्था, सातारा</div>
                 </div>
