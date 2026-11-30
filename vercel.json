@@ -9,6 +9,9 @@
           "*.html",
           "style.css",
           "images/**",
+          "audio/**",
+          "js/**",
+          "css/**",
           "public/**"
         ]
       }

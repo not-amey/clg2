@@ -1530,3 +1530,497 @@ a {
     background: #1e293b;
     transform: translateY(-1px);
 }
+
+/* ==========================================================================
+   Rayat Geet - Liquid Glass Music Player Styles
+   ========================================================================== */
+
+:root {
+    --glass-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.78) 0%, rgba(240, 245, 255, 0.62) 100%);
+    --glass-border: rgba(255, 255, 255, 0.85);
+    --glass-shadow: 0 18px 45px -8px rgba(15, 33, 55, 0.22), 0 8px 18px -4px rgba(15, 33, 55, 0.12), inset 0 1px 2px rgba(255, 255, 255, 0.95);
+    --glass-glow: 0 0 25px rgba(212, 175, 55, 0.28);
+    --college-navy: #1F3A5F;
+    --college-navy-dark: #122238;
+    --college-gold: #D4AF37;
+    --college-gold-dark: #B89628;
+    --text-primary: #0F172A;
+    --text-secondary: #475569;
+}
+
+/* Fixed Bottom-Left Container */
+.rayat-music-player {
+    position: fixed;
+    bottom: 24px;
+    left: 24px;
+    z-index: 9999;
+    width: 380px;
+    max-width: calc(100vw - 32px);
+    background: var(--glass-bg);
+    backdrop-filter: blur(20px) saturate(190%) contrast(102%);
+    -webkit-backdrop-filter: blur(20px) saturate(190%) contrast(102%);
+    border: 1px solid var(--glass-border);
+    border-radius: 20px;
+    box-shadow: var(--glass-shadow);
+    padding: 14px 18px 12px;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: var(--text-primary);
+    transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+    user-select: none;
+    overflow: hidden;
+}
+
+/* Subtle Specular Top Reflection */
+.rayat-music-player::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 45%;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 100%);
+    border-radius: 20px 20px 80px 80px / 20px 20px 20px 20px;
+    pointer-events: none;
+}
+
+/* Playing Glow State */
+.rayat-music-player.is-playing {
+    box-shadow: var(--glass-shadow), var(--glass-glow);
+    border-color: rgba(212, 175, 55, 0.6);
+}
+
+/* Header Row: Logo, Title, Controls, Minimize */
+.rmp-main-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+/* Rayat Sanstha Emblem */
+.rmp-emblem-wrap {
+    position: relative;
+    width: 48px;
+    height: 48px;
+    min-width: 48px;
+    border-radius: 50%;
+    background: #ffffff;
+    padding: 2px;
+    box-shadow: 0 4px 12px rgba(15, 33, 55, 0.15), inset 0 0 0 1px rgba(212, 175, 55, 0.4);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.25s ease;
+}
+
+.rmp-emblem-wrap:hover {
+    transform: scale(1.05);
+}
+
+.rmp-emblem-img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    border-radius: 50%;
+    animation: rmpSpin 20s linear infinite;
+    animation-play-state: paused;
+}
+
+.rayat-music-player.is-playing .rmp-emblem-img {
+    animation-play-state: running;
+}
+
+@keyframes rmpSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+/* Playing Ring Pulse */
+.rmp-emblem-wrap::after {
+    content: '';
+    position: absolute;
+    inset: -3px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    transition: all 0.3s ease;
+}
+
+.rayat-music-player.is-playing .rmp-emblem-wrap::after {
+    border-color: var(--college-gold);
+    animation: rmpPulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@keyframes rmpPulse {
+    0%, 100% { transform: scale(1); opacity: 0.9; }
+    50% { transform: scale(1.12); opacity: 0.3; }
+}
+
+/* Track Metadata Info */
+.rmp-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.rmp-title-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 2px;
+}
+
+.rmp-song-title {
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--college-navy);
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.rmp-badge {
+    font-size: 9.5px;
+    font-weight: 700;
+    background: rgba(212, 175, 55, 0.2);
+    color: #8c6d09;
+    padding: 1px 6px;
+    border-radius: 999px;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    border: 1px solid rgba(212, 175, 55, 0.35);
+}
+
+.rmp-artist {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.3;
+}
+
+/* Equalizer Bars Animation */
+.rmp-equalizer {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 2.5px;
+    height: 13px;
+    margin-left: 2px;
+    vertical-align: middle;
+}
+
+.rmp-eq-bar {
+    width: 2.5px;
+    height: 100%;
+    background: var(--college-gold);
+    border-radius: 2px;
+    transform-origin: bottom;
+    transform: scaleY(0.3);
+    transition: transform 0.2s ease;
+}
+
+.rayat-music-player.is-playing .rmp-eq-bar:nth-child(1) {
+    animation: rmpEqBounce 0.8s ease-in-out infinite alternate;
+}
+.rayat-music-player.is-playing .rmp-eq-bar:nth-child(2) {
+    animation: rmpEqBounce 0.6s ease-in-out 0.2s infinite alternate;
+}
+.rayat-music-player.is-playing .rmp-eq-bar:nth-child(3) {
+    animation: rmpEqBounce 0.9s ease-in-out 0.4s infinite alternate;
+}
+
+@keyframes rmpEqBounce {
+    0% { transform: scaleY(0.2); }
+    100% { transform: scaleY(1); }
+}
+
+/* Action Controls (Play, Skip -10s, Skip +10s) */
+.rmp-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.rmp-btn {
+    background: rgba(255, 255, 255, 0.7);
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    border-radius: 50%;
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    color: var(--college-navy);
+    font-size: 12px;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: 0 2px 6px rgba(15, 33, 55, 0.08);
+}
+
+.rmp-btn:hover {
+    background: #ffffff;
+    color: var(--college-gold-dark);
+    transform: scale(1.08);
+    box-shadow: 0 4px 10px rgba(15, 33, 55, 0.15);
+}
+
+.rmp-btn:active {
+    transform: scale(0.95);
+}
+
+/* Play/Pause Main Hero Button */
+.rmp-btn-play {
+    width: 38px;
+    height: 38px;
+    background: linear-gradient(135deg, var(--college-navy) 0%, var(--college-navy-dark) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.6);
+    color: #ffffff;
+    font-size: 14px;
+    box-shadow: 0 4px 14px rgba(31, 58, 95, 0.35);
+}
+
+.rmp-btn-play:hover {
+    background: linear-gradient(135deg, var(--college-gold-dark) 0%, var(--college-gold) 100%);
+    color: #ffffff;
+    box-shadow: 0 6px 18px rgba(212, 175, 55, 0.45);
+}
+
+.rmp-btn-play svg {
+    fill: currentColor;
+    width: 14px;
+    height: 14px;
+}
+
+/* Skip Buttons with Icons & Text */
+.rmp-btn-skip {
+    position: relative;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+.rmp-btn-skip svg {
+    width: 12px;
+    height: 12px;
+    fill: currentColor;
+}
+
+/* Header Collapse / Minimize Button */
+.rmp-btn-toggle {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.5);
+    border: 1px solid rgba(255, 255, 255, 0.75);
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 11px;
+    transition: all 0.2s ease;
+    margin-left: 2px;
+}
+
+.rmp-btn-toggle:hover {
+    background: #ffffff;
+    color: var(--college-navy);
+}
+
+/* Timeline & Scrubber Row */
+.rmp-scrubber-row {
+    margin-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.rmp-progress-track {
+    position: relative;
+    width: 100%;
+    height: 6px;
+    background: rgba(31, 58, 95, 0.12);
+    border-radius: 999px;
+    cursor: pointer;
+    overflow: hidden;
+    transition: height 0.2s ease;
+}
+
+.rmp-progress-track:hover {
+    height: 8px;
+}
+
+.rmp-progress-fill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--college-navy) 0%, var(--college-gold) 100%);
+    border-radius: 999px;
+    transition: width 0.1s linear;
+}
+
+/* Native Slider Overlay (Invisible, handles precise drag & keyboard) */
+.rmp-progress-slider {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+    margin: 0;
+    z-index: 5;
+}
+
+/* Time Indicators & Volume */
+.rmp-meta-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.2px;
+}
+
+.rmp-time-group {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.rmp-time-current {
+    color: var(--college-navy);
+    font-weight: 700;
+}
+
+/* Volume Control Module */
+.rmp-volume-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.rmp-btn-vol {
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 0;
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    transition: color 0.2s ease;
+}
+
+.rmp-btn-vol:hover {
+    color: var(--college-navy);
+}
+
+.rmp-btn-vol svg {
+    width: 13px;
+    height: 13px;
+    fill: currentColor;
+}
+
+.rmp-volume-slider {
+    width: 52px;
+    height: 4px;
+    -webkit-appearance: none;
+    appearance: none;
+    background: rgba(31, 58, 95, 0.16);
+    border-radius: 4px;
+    outline: none;
+    cursor: pointer;
+}
+
+.rmp-volume-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--college-navy);
+    cursor: pointer;
+    transition: transform 0.15s ease;
+}
+
+.rmp-volume-slider::-webkit-slider-thumb:hover {
+    transform: scale(1.2);
+    background: var(--college-gold);
+}
+
+/* ==========================================================================
+   Compact / Minimized State
+   ========================================================================== */
+.rayat-music-player.is-compact {
+    width: auto;
+    padding: 8px 12px;
+    border-radius: 50px;
+    gap: 8px;
+}
+
+.rayat-music-player.is-compact .rmp-scrubber-row,
+.rayat-music-player.is-compact .rmp-artist,
+.rayat-music-player.is-compact .rmp-badge,
+.rayat-music-player.is-compact .rmp-btn-skip,
+.rayat-music-player.is-compact .rmp-volume-wrap {
+    display: none !important;
+}
+
+.rayat-music-player.is-compact .rmp-emblem-wrap {
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+}
+
+.rayat-music-player.is-compact .rmp-btn-play {
+    width: 30px;
+    height: 30px;
+    font-size: 11px;
+}
+
+.rayat-music-player.is-compact .rmp-song-title {
+    font-size: 12.5px;
+}
+
+/* ==========================================================================
+   Mobile Responsive Adjustments
+   ========================================================================== */
+@media (max-width: 640px) {
+    .rayat-music-player {
+        bottom: 12px;
+        left: 12px;
+        right: 12px;
+        width: auto;
+        max-width: calc(100vw - 24px);
+        padding: 12px 14px 10px;
+        border-radius: 18px;
+    }
+
+    .rmp-emblem-wrap {
+        width: 42px;
+        height: 42px;
+        min-width: 42px;
+    }
+
+    .rmp-song-title {
+        font-size: 13.5px;
+    }
+
+    .rmp-btn {
+        width: 28px;
+        height: 28px;
+    }
+
+    .rmp-btn-play {
+        width: 34px;
+        height: 34px;
+    }
+
+    .rmp-volume-slider {
+        width: 40px;
+    }
+}
