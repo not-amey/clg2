@@ -1068,3 +1068,81 @@ textarea.form-control {
     background: #24344D;
 }
 
+/* Students Tab: Quick Class Bar & Collapsible Group Headers */
+.class-quickbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin-bottom: 1rem;
+    padding-bottom: 0.85rem;
+    border-bottom: 1px solid #1E293B;
+}
+
+.class-chips {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.class-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.4rem 0.75rem;
+    border-radius: 6px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    background: #0F172A;
+    color: #CBD5E1;
+    border: 1px solid #334155;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.class-chip:hover {
+    background: #1E293B;
+    color: #F8FAFC;
+    border-color: #475569;
+}
+
+.class-chip.active {
+    background: #1F3A5F;
+    color: #FFFFFF;
+    border-color: #60A5FA;
+}
+
+.class-chip-count {
+    font-size: 0.72rem;
+    padding: 0.08rem 0.42rem;
+    border-radius: 4px;
+    background: rgba(15, 23, 42, 0.7);
+    color: #93C5FD;
+}
+
+.class-quick-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-left: auto;
+}
+
+.table-group-header {
+    cursor: pointer;
+    user-select: none;
+}
+
+.table-group-header:hover td {
+    background: rgba(30, 41, 59, 0.95) !important;
+}
+
+.group-chevron {
+    display: inline-block;
+    width: 14px;
+    margin-right: 0.45rem;
+    color: #60A5FA;
+    font-size: 0.78rem;
+}
+

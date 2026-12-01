@@ -6,7 +6,7 @@ let state = {
     currentTab: 'dashboard',
     departments: [],
     facultyList: [],
-    students: { page: 1, limit: 50, totalPages: 1, search: '', standard: '', stream: '', division: '', status: '', sortBy: null, sortOrder: 'asc', allStudents: [] },
+    students: { page: 1, limit: 200, totalPages: 1, search: '', standard: '', stream: '', division: '', status: '', sortBy: null, sortOrder: 'asc', allStudents: [], knownClasses: [], collapsedGroups: new Set() },
     faculty: { page: 1, limit: 10, totalPages: 1, search: '', dept: '', status: '' },
     courses: { page: 1, limit: 10, totalPages: 1, search: '', dept: '' },
     notices: { page: 1, limit: 10, totalPages: 1, search: '', category: '', target: '' },
@@ -14,10 +14,19 @@ let state = {
     logs: { page: 1, limit: 15, totalPages: 1, search: '', entity: '' }
 };
 
+window.addEventListener('pageshow', (event) => {
+    if (event.persisted) {
+        window.location.reload();
+    }
+});
+
 document.addEventListener('DOMContentLoaded', async () => {
     initAdminResponsiveUI();
     const user = await checkSession();
     if (!user) return;
+
+    const authGuard = document.getElementById('admin-auth-guard');
+    if (authGuard) authGuard.remove();
 
     loadAdminHeaderLogo();
     await loadDepartments();
@@ -471,7 +480,7 @@ async function loadStudents(page = 1) {
     const status = document.getElementById('filter-student-status')?.value || '';
 
     try {
-        let query = `page=${page}&limit=${state.students.limit || 50}&status=${status}`;
+        let query = `page=${page}&limit=${state.students.limit || 200}&status=${status}`;
         if (search) {
             // Search works across all students regardless of active standard / stream filter
             query += `&search=${encodeURIComponent(search)}`;
@@ -485,12 +494,149 @@ async function loadStudents(page = 1) {
         if (!res.success) return;
 
         state.students.allStudents = res.data || [];
+        const isUnfiltered = !search && !standard && !stream && !division && !status;
+        if (isUnfiltered || state.students.knownClasses.length === 0) {
+            updateKnownClasses(state.students.allStudents, res.meta?.totalItems);
+        }
+
         updateSortIcons();
         renderStudentTable(state.students.allStudents);
         renderPagination('student-pagination', res.meta, loadStudents);
     } catch (err) {
         showToast('Failed to load student records', 'error');
     }
+}
+
+function getStudentClassMeta(s) {
+    const std = s.standard || ((s.semester === 12 || s.semester === 2) ? '12th' : '11th');
+    const stream = s.stream || s.department_name || 'Science';
+    const div = (s.division || 'A').toUpperCase();
+    return {
+        std,
+        stream,
+        div,
+        key: `${std}|${stream}|${div}`,
+        label: `${std} — ${stream} — ${div}`
+    };
+}
+
+function updateKnownClasses(students, totalItems) {
+    const standards = ['11th', '12th'];
+    const streams = ['Science', 'Commerce', 'Arts'];
+    const divisions = ['A', 'B', 'C', 'D'];
+    const classes = [];
+
+    standards.forEach(std => {
+        streams.forEach(stream => {
+            divisions.forEach(div => {
+                const count = students.filter(s => {
+                    const m = getStudentClassMeta(s);
+                    return m.std.toLowerCase() === std.toLowerCase() &&
+                           m.stream.toLowerCase() === stream.toLowerCase() &&
+                           m.div === div;
+                }).length;
+                if (count > 0) {
+                    classes.push({
+                        std,
+                        stream,
+                        div,
+                        key: `${std}|${stream}|${div}`,
+                        shortLabel: `${std} ${stream} - ${div}`,
+                        label: `${std} — ${stream} — ${div}`,
+                        count
+                    });
+                }
+            });
+        });
+    });
+
+    state.students.knownClasses = classes;
+    state.students.totalKnownCount = typeof totalItems === 'number' ? totalItems : students.length;
+}
+
+function renderClassQuickBar(visibleGroupKeys = []) {
+    const quickbar = document.getElementById('student-class-quickbar');
+    const chipsContainer = document.getElementById('student-class-chips');
+    const actionsContainer = document.getElementById('student-class-actions');
+    if (!quickbar || !chipsContainer) return;
+
+    const classes = state.students.knownClasses || [];
+    if (classes.length === 0) {
+        quickbar.style.display = 'none';
+        return;
+    }
+
+    quickbar.style.display = 'flex';
+    const activeStd = document.getElementById('filter-student-standard')?.value || '';
+    const activeStream = document.getElementById('filter-student-stream')?.value || '';
+    const activeDiv = document.getElementById('filter-student-division')?.value || '';
+    const isAllActive = !activeStd && !activeStream && !activeDiv;
+
+    let chipsHtml = `
+        <button type="button" class="class-chip ${isAllActive ? 'active' : ''}" onclick="selectQuickClass('', '', '')">
+            All Classes
+            <span class="class-chip-count">${state.students.totalKnownCount || 0}</span>
+        </button>
+    `;
+
+    classes.forEach(c => {
+        const isActive = activeStd === c.std && activeStream === c.stream && activeDiv === c.div;
+        chipsHtml += `
+            <button type="button" class="class-chip ${isActive ? 'active' : ''}" onclick="selectQuickClass('${c.std}', '${c.stream}', '${c.div}')">
+                ${c.shortLabel}
+                <span class="class-chip-count">${c.count}</span>
+            </button>
+        `;
+    });
+
+    chipsContainer.innerHTML = chipsHtml;
+
+    if (actionsContainer) {
+        actionsContainer.style.display = (!state.students.sortBy && visibleGroupKeys.length > 1) ? 'flex' : 'none';
+    }
+}
+
+function selectQuickClass(std, stream, div) {
+    const stdEl = document.getElementById('filter-student-standard');
+    const streamEl = document.getElementById('filter-student-stream');
+    const divEl = document.getElementById('filter-student-division');
+    const searchEl = document.getElementById('search-student');
+
+    if (searchEl) searchEl.value = '';
+
+    const alreadyActive = std && stdEl?.value === std && streamEl?.value === stream && divEl?.value === div;
+    if (alreadyActive || (!std && !stream && !div)) {
+        if (stdEl) stdEl.value = '';
+        if (streamEl) streamEl.value = '';
+        if (divEl) divEl.value = '';
+    } else {
+        if (stdEl) stdEl.value = std;
+        if (streamEl) streamEl.value = stream;
+        if (divEl) divEl.value = div;
+        state.students.collapsedGroups.delete(`${std}|${stream}|${div}`);
+    }
+
+    state.students.sortBy = null;
+    loadStudents(1);
+}
+
+function toggleClassGroup(groupKey) {
+    if (state.students.collapsedGroups.has(groupKey)) {
+        state.students.collapsedGroups.delete(groupKey);
+    } else {
+        state.students.collapsedGroups.add(groupKey);
+    }
+    renderStudentTable(state.students.allStudents || []);
+}
+
+function toggleAllClassGroups(collapse) {
+    const groups = state.students.visibleGroupKeys || [];
+    if (collapse) {
+        groups.forEach(k => state.students.collapsedGroups.add(k));
+    } else {
+        state.students.collapsedGroups.clear();
+    }
+    renderStudentTable(state.students.allStudents || []);
 }
 
 function renderStudentRow(s) {
@@ -535,12 +681,16 @@ function renderStudentTable(students) {
     if (!tableBody) return;
 
     if (!students || students.length === 0) {
+        state.students.visibleGroupKeys = [];
+        renderClassQuickBar([]);
         tableBody.innerHTML = `<tr><td colspan="8" style="text-align: center; padding: 2rem; color: var(--text-muted);">No students found matching your criteria.</td></tr>`;
         return;
     }
 
     // 1. Column Sort Active: Flat sorted list
     if (state.students.sortBy) {
+        state.students.visibleGroupKeys = [];
+        renderClassQuickBar([]);
         const sorted = [...students].sort((a, b) => {
             let cmp = 0;
             if (state.students.sortBy === 'roll') {
@@ -581,6 +731,7 @@ function renderStudentTable(students) {
                     std,
                     stream,
                     div,
+                    key: `${std}|${stream}|${div}`,
                     label: `${std} — ${stream} — ${div}`
                 });
             });
@@ -593,6 +744,7 @@ function renderStudentTable(students) {
 
     let html = '';
     let renderedCount = 0;
+    const visibleGroupKeys = [];
 
     groups.forEach(g => {
         if (currentStdFilter && g.std !== currentStdFilter) return;
@@ -613,9 +765,14 @@ function renderStudentTable(students) {
 
         const isExactFilter = currentStdFilter && currentStreamFilter && currentDivFilter;
         if (groupStudents.length > 0 || isExactFilter) {
+            visibleGroupKeys.push(g.key);
+            const isCollapsed = !isExactFilter && state.students.collapsedGroups.has(g.key);
+            const chevronIcon = isCollapsed ? 'fa-chevron-right' : 'fa-chevron-down';
+
             html += `
-            <tr class="table-group-header" style="background: rgba(30, 41, 59, 0.75);">
+            <tr class="table-group-header" onclick="toggleClassGroup('${g.key}')" title="Click to ${isCollapsed ? 'expand' : 'collapse'} ${g.label}" style="background: rgba(30, 41, 59, 0.75);">
                 <td colspan="8" style="padding: 0.65rem 1.25rem; font-weight: 700; color: #93C5FD; border-top: 1px solid #334155; border-bottom: 1px solid #334155;">
+                    <i class="fas ${chevronIcon} group-chevron"></i>
                     <i class="fas fa-layer-group" style="margin-right: 0.5rem; color: #60A5FA;"></i>
                     ${g.label}
                     <span class="badge" style="background: #0F172A; border: 1px solid #334155; color: #94A3B8; font-size: 0.72rem; margin-left: 0.6rem; font-weight: 500;">
@@ -625,12 +782,14 @@ function renderStudentTable(students) {
             </tr>
             `;
 
-            if (groupStudents.length > 0) {
-                html += groupStudents.map(renderStudentRow).join('');
-                renderedCount += groupStudents.length;
-            } else {
-                html += `<tr><td colspan="8" style="text-align: center; color: var(--text-dim); font-size: 0.85rem; padding: 1rem;">No students in this group.</td></tr>`;
+            if (!isCollapsed) {
+                if (groupStudents.length > 0) {
+                    html += groupStudents.map(renderStudentRow).join('');
+                } else {
+                    html += `<tr><td colspan="8" style="text-align: center; color: var(--text-dim); font-size: 0.85rem; padding: 1rem;">No students in this group.</td></tr>`;
+                }
             }
+            renderedCount += groupStudents.length;
         }
     });
 
@@ -645,9 +804,15 @@ function renderStudentTable(students) {
     otherStudents.sort(compareRollNumbers);
 
     if (otherStudents.length > 0) {
+        const otherKey = 'OTHER';
+        visibleGroupKeys.push(otherKey);
+        const isCollapsed = state.students.collapsedGroups.has(otherKey);
+        const chevronIcon = isCollapsed ? 'fa-chevron-right' : 'fa-chevron-down';
+
         html += `
-        <tr class="table-group-header" style="background: rgba(30, 41, 59, 0.75);">
+        <tr class="table-group-header" onclick="toggleClassGroup('${otherKey}')" title="Click to ${isCollapsed ? 'expand' : 'collapse'} Other Students" style="background: rgba(30, 41, 59, 0.75);">
             <td colspan="8" style="padding: 0.65rem 1.25rem; font-weight: 700; color: #93C5FD; border-top: 1px solid #334155; border-bottom: 1px solid #334155;">
+                <i class="fas ${chevronIcon} group-chevron"></i>
                 <i class="fas fa-layer-group" style="margin-right: 0.5rem; color: #60A5FA;"></i>
                 Other Students
                 <span class="badge" style="background: #0F172A; border: 1px solid #334155; color: #94A3B8; font-size: 0.72rem; margin-left: 0.6rem; font-weight: 500;">
@@ -656,7 +821,9 @@ function renderStudentTable(students) {
             </td>
         </tr>
         `;
-        html += otherStudents.map(renderStudentRow).join('');
+        if (!isCollapsed) {
+            html += otherStudents.map(renderStudentRow).join('');
+        }
         renderedCount += otherStudents.length;
     }
 
@@ -664,6 +831,8 @@ function renderStudentTable(students) {
         html = `<tr><td colspan="8" style="text-align: center; padding: 2rem; color: var(--text-muted);">No students found matching your criteria.</td></tr>`;
     }
 
+    state.students.visibleGroupKeys = visibleGroupKeys;
+    renderClassQuickBar(visibleGroupKeys);
     tableBody.innerHTML = html;
 }
 

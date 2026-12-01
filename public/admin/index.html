@@ -6,6 +6,9 @@
     <title>College Admin Panel | Secure Portal</title>
     <link rel="stylesheet" href="css/admin.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style id="admin-auth-guard">
+        .app-container { display: none !important; }
+    </style>
 </head>
 <body>
 
@@ -163,6 +166,17 @@
                     </div>
 
                     <div class="glass-card">
+                        <div class="class-quickbar" id="student-class-quickbar">
+                            <div class="class-chips" id="student-class-chips"></div>
+                            <div class="class-quick-actions" id="student-class-actions" style="display: none;">
+                                <button type="button" class="btn btn-sm btn-secondary" onclick="toggleAllClassGroups(false)" title="Expand All Classes">
+                                    <i class="fas fa-expand-alt"></i> Expand All
+                                </button>
+                                <button type="button" class="btn btn-sm btn-secondary" onclick="toggleAllClassGroups(true)" title="Collapse All Classes">
+                                    <i class="fas fa-compress-alt"></i> Collapse All
+                                </button>
+                            </div>
+                        </div>
                         <div class="table-responsive">
                             <table class="custom-table" id="students-table">
                                 <thead>

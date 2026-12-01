@@ -3,10 +3,12 @@ const path = require('path');
 const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
 const cors = require('cors');
+const jwt = require('jsonwebtoken');
 require('dotenv').config();
 
 const { apiLimiter } = require('./middleware/rateLimiter');
 const { csrfProtection } = require('./middleware/csrf');
+const { JWT_SECRET } = require('./middleware/auth');
 
 // Import Routes
 const authRoutes = require('./routes/authRoutes');
@@ -44,6 +46,35 @@ app.use('/api', apiLimiter);
 // CSRF Cookie Middleware
 app.use(csrfProtection);
 
+function hasValidAdminCookie(req) {
+    const token = req.cookies && req.cookies.admin_token;
+    if (!token) return false;
+    try {
+        jwt.verify(token, JWT_SECRET);
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
+// Guard /admin dashboard HTML so unauthenticated requests redirect immediately
+app.use('/admin', (req, res, next) => {
+    const reqPath = req.path || '';
+    const isPublicAdminAsset = reqPath === '/login.html' ||
+        reqPath.startsWith('/css/') ||
+        reqPath.startsWith('/js/');
+
+    if (isPublicAdminAsset) {
+        return next();
+    }
+
+    if ((reqPath === '/' || reqPath === '' || reqPath === '/index.html') && !hasValidAdminCookie(req)) {
+        return res.redirect('/admin/login.html');
+    }
+
+    next();
+});
+
 // Serve Public Static Files
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/admin', express.static(path.join(__dirname, 'public/admin')));
@@ -68,6 +99,9 @@ app.get('/api/health', (req, res) => {
 
 // Fallback for Admin SPA
 app.get(/^\/admin\/.*/, (req, res) => {
+    if (!hasValidAdminCookie(req)) {
+        return res.redirect('/admin/login.html');
+    }
     res.sendFile(path.join(__dirname, 'public/admin/index.html'));
 });
 
