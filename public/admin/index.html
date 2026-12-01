@@ -579,14 +579,15 @@
 
 
 
-    <!-- MODAL: Create Admin User (Super Admin Only) -->
+    <!-- MODAL: Create / Edit Admin User (Super Admin Only) -->
     <div id="modal-admin-user" class="modal-overlay">
         <div class="modal-content">
             <div class="modal-header">
-                <h3>Create New Admin Account</h3>
+                <h3 id="modal-admin-title">Create New Admin Account</h3>
                 <button class="close-modal" onclick="closeModal('modal-admin-user')">&times;</button>
             </div>
             <form id="admin-user-form" onsubmit="saveAdminUser(event)">
+                <input type="hidden" id="admin-user-id" value="">
                 <div class="form-grid">
                     <div class="form-group">
                         <label>Username *</label>
@@ -601,8 +602,9 @@
                         <input type="email" id="modal-admin-email" class="form-control" required>
                     </div>
                     <div class="form-group">
-                        <label>Password *</label>
+                        <label id="modal-admin-pass-label">Password *</label>
                         <input type="password" id="modal-admin-pass" class="form-control" minlength="8" required>
+                        <small id="modal-admin-pass-hint" style="display: none; color: var(--text-muted); font-size: 0.75rem; margin-top: 0.25rem;">Leave blank to keep current password</small>
                     </div>
                     <div class="form-group full-width">
                         <label>Role Assignment *</label>
@@ -615,7 +617,7 @@
                 </div>
                 <div style="margin-top: 1.5rem; display: flex; justify-content: flex-end; gap: 0.75rem;">
                     <button type="button" class="btn btn-secondary" onclick="closeModal('modal-admin-user')">Cancel</button>
-                    <button type="submit" class="btn btn-primary"><i class="fas fa-user-plus"></i> Create Admin</button>
+                    <button type="submit" id="modal-admin-submit-btn" class="btn btn-primary"><i class="fas fa-user-plus"></i> Create Admin</button>
                 </div>
             </form>
         </div>

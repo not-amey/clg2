@@ -1539,8 +1539,11 @@ async function loadAdmins() {
         const res = await apiRequest('/api/admins');
         if (!res.success) return;
 
+        state.adminsList = res.data || [];
         const tableBody = document.getElementById('admin-table-body');
-        tableBody.innerHTML = res.data.map(a => `
+        tableBody.innerHTML = state.adminsList.map(a => {
+            const isSelf = currentAdminUser && a.id === currentAdminUser.id;
+            return `
             <tr>
                 <td>
                     <div style="font-weight: 600;">${a.full_name}</div>
@@ -1552,38 +1555,95 @@ async function loadAdmins() {
                 <td>${a.two_factor_enabled ? '<span style="color: var(--success);"><i class="fas fa-check-circle"></i> Active</span>' : '<span style="color: var(--text-dim);">Disabled</span>'}</td>
                 <td>${a.last_login ? new Date(a.last_login).toLocaleString() : 'Never'}</td>
                 <td>
-                    <div style="display: flex; gap: 0.35rem;">
-                        <button class="btn btn-sm ${a.status === 'active' ? 'btn-danger' : 'btn-success'}" onclick="toggleAdminStatus(${a.id}, '${a.status === 'active' ? 'disabled' : 'active'}')">${a.status === 'active' ? 'Disable' : 'Enable'}</button>
+                    <div style="display: flex; gap: 0.35rem; align-items: center;">
+                        <button class="btn btn-sm btn-secondary" onclick="openAdminModal(${a.id})" title="Edit Admin Account">
+                            <i class="fas fa-edit"></i> Edit
+                        </button>
+                        <button class="btn btn-sm ${a.status === 'active' ? 'btn-danger' : 'btn-success'}" onclick="toggleAdminStatus(${a.id}, '${a.status === 'active' ? 'disabled' : 'active'}')" ${isSelf ? 'disabled style="opacity:0.45; cursor:not-allowed;" title="Cannot disable your own account"' : ''}>
+                            ${a.status === 'active' ? 'Disable' : 'Enable'}
+                        </button>
+                        <button class="btn btn-sm btn-danger" onclick="deleteAdminUser(${a.id})" ${isSelf ? 'disabled style="opacity:0.45; cursor:not-allowed;" title="Cannot delete your own account"' : 'title="Delete Admin Account"'} aria-label="Delete Admin">
+                            <i class="fas fa-trash"></i>
+                        </button>
                     </div>
                 </td>
             </tr>
-        `).join('');
+            `;
+        }).join('');
     } catch (err) {
         showToast('Failed to load admin list', 'error');
     }
 }
 
-function openAdminModal() {
-    document.getElementById('admin-user-form').reset();
+function openAdminModal(id = null) {
+    const form = document.getElementById('admin-user-form');
+    form.reset();
+
+    const idInput = document.getElementById('admin-user-id');
+    const titleEl = document.getElementById('modal-admin-title');
+    const passInput = document.getElementById('modal-admin-pass');
+    const passLabel = document.getElementById('modal-admin-pass-label');
+    const passHint = document.getElementById('modal-admin-pass-hint');
+    const submitBtn = document.getElementById('modal-admin-submit-btn');
+
+    if (id) {
+        const admin = (state.adminsList || []).find(a => a.id === id);
+        if (!admin) return;
+
+        idInput.value = admin.id;
+        document.getElementById('modal-admin-uname').value = admin.username || '';
+        document.getElementById('modal-admin-fname').value = admin.full_name || '';
+        document.getElementById('modal-admin-email').value = admin.email || '';
+        document.getElementById('modal-admin-role').value = admin.role || 'staff_admin';
+
+        titleEl.textContent = 'Edit Admin Account';
+        passInput.required = false;
+        passInput.value = '';
+        passLabel.textContent = 'New Password (Optional)';
+        passHint.style.display = 'block';
+        submitBtn.innerHTML = '<i class="fas fa-save"></i> Save Changes';
+    } else {
+        idInput.value = '';
+        titleEl.textContent = 'Create New Admin Account';
+        passInput.required = true;
+        passLabel.textContent = 'Password *';
+        passHint.style.display = 'none';
+        submitBtn.innerHTML = '<i class="fas fa-user-plus"></i> Create Admin';
+    }
+
     openModal('modal-admin-user');
 }
 
 async function saveAdminUser(e) {
     e.preventDefault();
+    const id = document.getElementById('admin-user-id').value;
+    const password = document.getElementById('modal-admin-pass').value;
     const body = {
         username: document.getElementById('modal-admin-uname').value.trim(),
         full_name: document.getElementById('modal-admin-fname').value.trim(),
         email: document.getElementById('modal-admin-email').value.trim(),
-        password: document.getElementById('modal-admin-pass').value,
         role: document.getElementById('modal-admin-role').value
     };
 
+    if (!id || password) {
+        body.password = password;
+    }
+
     try {
-        const res = await apiRequest('/api/admins', 'POST', body);
+        const url = id ? `/api/admins/${id}` : '/api/admins';
+        const method = id ? 'PUT' : 'POST';
+        const res = await apiRequest(url, method, body);
         if (res.success) {
             showToast(res.message, 'success');
             closeModal('modal-admin-user');
-            loadAdmins();
+            await loadAdmins();
+            if (id && currentAdminUser && parseInt(id, 10) === currentAdminUser.id) {
+                const meRes = await apiRequest('/api/auth/me');
+                if (meRes.success && meRes.data?.user) {
+                    currentAdminUser = meRes.data.user;
+                    updateUserUI(currentAdminUser);
+                }
+            }
         }
     } catch (err) {
         showToast(err.message, 'error');
@@ -1593,6 +1653,22 @@ async function saveAdminUser(e) {
 async function toggleAdminStatus(id, newStatus) {
     try {
         const res = await apiRequest(`/api/admins/${id}/status`, 'PATCH', { status: newStatus });
+        if (res.success) {
+            showToast(res.message, 'success');
+            loadAdmins();
+        }
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+async function deleteAdminUser(id) {
+    const admin = (state.adminsList || []).find(a => a.id === id);
+    const label = admin ? `${admin.full_name} (${admin.username})` : `Admin #${id}`;
+    if (!confirm(`Are you sure you want to permanently delete admin account "${label}"?`)) return;
+
+    try {
+        const res = await apiRequest(`/api/admins/${id}`, 'DELETE');
         if (res.success) {
             showToast(res.message, 'success');
             loadAdmins();
