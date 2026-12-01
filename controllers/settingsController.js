@@ -93,7 +93,7 @@ async function uploadLogo(req, res) {
 
         const ext = path.extname(req.file.originalname).toLowerCase();
         const allowedExts = ['.png', '.jpg', '.jpeg', '.svg'];
-        const allowedMimes = ['image/png', 'image/jpeg', 'image/svg+xml'];
+        const allowedMimes = ['image/png', 'image/jpeg', 'image/jpg', 'image/svg+xml'];
 
         if (!allowedExts.includes(ext) || !allowedMimes.includes(req.file.mimetype)) {
             return error(res, 'Please upload a PNG, JPG, or SVG under 2MB', 400);
@@ -103,20 +103,11 @@ async function uploadLogo(req, res) {
             return error(res, 'Please upload a PNG, JPG, or SVG under 2MB', 400);
         }
 
-        // 1. Store in existing uploads folder structure
-        const uploadsDir = path.join(__dirname, '..', 'uploads');
-        if (!fs.existsSync(uploadsDir)) {
-            fs.mkdirSync(uploadsDir, { recursive: true });
-        }
-
         const cleanFileName = req.file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
         const localFileName = `logo_${Date.now()}_${cleanFileName}`;
-        const localFilePath = path.join(uploadsDir, localFileName);
-        fs.writeFileSync(localFilePath, req.file.buffer);
+        let finalUrl = null;
 
-        let finalUrl = `/uploads/${localFileName}`;
-
-        // 2. Also upload to Supabase storage if available
+        // 1. Upload to Supabase Storage first (works in serverless read-only environments like Vercel)
         try {
             const supabaseUrl = await uploadToSupabase(
                 req.file.buffer,
@@ -128,7 +119,28 @@ async function uploadLogo(req, res) {
                 finalUrl = supabaseUrl;
             }
         } catch (storageErr) {
-            console.warn('[Logo Upload]: Cloud storage upload warning, persisting local path:', storageErr.message);
+            console.warn('[Logo Upload]: Cloud storage upload failed:', storageErr.message);
+        }
+
+        // 2. Local disk fallback / mirror only in writable non-Vercel environments
+        if (!process.env.VERCEL) {
+            try {
+                const uploadsDir = path.join(__dirname, '..', 'uploads');
+                if (!fs.existsSync(uploadsDir)) {
+                    fs.mkdirSync(uploadsDir, { recursive: true });
+                }
+                const localFilePath = path.join(uploadsDir, localFileName);
+                fs.writeFileSync(localFilePath, req.file.buffer);
+                if (!finalUrl) {
+                    finalUrl = `/uploads/${localFileName}`;
+                }
+            } catch (fsErr) {
+                console.warn('[Logo Upload]: Local uploads write skipped:', fsErr.message);
+            }
+        }
+
+        if (!finalUrl) {
+            return error(res, 'Failed to store uploaded logo in cloud storage', 500);
         }
 
         // 3. Persist setting in database / config

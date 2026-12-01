@@ -27,7 +27,7 @@ const logoUpload = multer({
     fileFilter: (req, file, cb) => {
         const ext = path.extname(file.originalname).toLowerCase();
         const allowedExts = ['.png', '.jpg', '.jpeg', '.svg'];
-        const allowedMimes = ['image/png', 'image/jpeg', 'image/svg+xml'];
+        const allowedMimes = ['image/png', 'image/jpeg', 'image/jpg', 'image/svg+xml'];
 
         if (allowedExts.includes(ext) && allowedMimes.includes(file.mimetype)) {
             cb(null, true);
