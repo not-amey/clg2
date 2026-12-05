@@ -57,6 +57,11 @@ function hasValidAdminCookie(req) {
     }
 }
 
+// Redirect /<page>/admin (e.g. /principal.html/admin) to /admin/
+app.get(/^\/(?!api\/).+\/admin\/?$/i, (req, res) => {
+    return res.redirect('/admin/');
+});
+
 // Guard /admin dashboard HTML so unauthenticated requests redirect immediately
 app.use('/admin', (req, res, next) => {
     const reqPath = req.path || '';

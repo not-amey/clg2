@@ -155,6 +155,13 @@ a {
     text-align: center;
 }
 
+/* Prevent fallback SG text flash while cached custom logo mounts */
+html[data-cms-logo] .college-seal:not(.has-custom-logo) .seal-text,
+html[data-cms-logo] .college-seal:not(.has-custom-logo) .seal-sub,
+html[data-cms-logo] .mobile-seal:not(.has-custom-logo) {
+    color: transparent;
+}
+
 .seal-text {
     font-family: 'Cinzel', serif;
     font-weight: 800;

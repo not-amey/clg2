@@ -111,6 +111,54 @@ window.closeCreditsModalOnBackdrop = function (event) {
         });
     }
 
+    const LOGO_CACHE_KEY = 'sgrwjc_site_logo';
+
+    function applySiteLogo(logoUrl) {
+        if (!logoUrl || logoUrl.trim() === '' || logoUrl.includes('default-logo.svg')) {
+            try { localStorage.removeItem(LOGO_CACHE_KEY); } catch (e) {}
+            document.documentElement.removeAttribute('data-cms-logo');
+            document.querySelectorAll('.college-seal.has-custom-logo, .mobile-seal.has-custom-logo').forEach(seal => {
+                if (seal.dataset.fallbackHtml) {
+                    seal.innerHTML = seal.dataset.fallbackHtml;
+                }
+                seal.classList.remove('has-custom-logo');
+                delete seal.dataset.appliedLogoUrl;
+            });
+            return;
+        }
+
+        try { localStorage.setItem(LOGO_CACHE_KEY, logoUrl); } catch (e) {}
+        document.documentElement.setAttribute('data-cms-logo', logoUrl);
+
+        document.querySelectorAll('.college-seal, .mobile-seal').forEach(seal => {
+            if (!seal.dataset.fallbackHtml) {
+                seal.dataset.fallbackHtml = seal.innerHTML;
+            }
+            if (seal.dataset.appliedLogoUrl === logoUrl) return;
+            seal.dataset.appliedLogoUrl = logoUrl;
+            seal.classList.add('has-custom-logo');
+            seal.style.overflow = 'hidden';
+            seal.innerHTML = `<img src="${logoUrl}" alt="College Logo" style="width: 100%; height: 100%; object-fit: contain; border-radius: 50%;">`;
+            const img = seal.querySelector('img');
+            if (img) {
+                img.onerror = function () {
+                    seal.innerHTML = seal.dataset.fallbackHtml || '';
+                    seal.classList.remove('has-custom-logo');
+                    delete seal.dataset.appliedLogoUrl;
+                };
+            }
+        });
+    }
+
+    function applyCachedLogoImmediately() {
+        try {
+            const cachedLogo = localStorage.getItem(LOGO_CACHE_KEY);
+            if (cachedLogo) {
+                applySiteLogo(cachedLogo);
+            }
+        } catch (e) {}
+    }
+
     async function loadCMSSettings() {
         try {
             const response = await fetch('/api/settings');
@@ -145,44 +193,8 @@ window.closeCreditsModalOnBackdrop = function (event) {
                 }
             });
 
-            // 4. Update Site Logo on public website header and mobile navbar
-            if (settings.site_logo && settings.site_logo.trim() !== '' && !settings.site_logo.includes('default-logo.svg')) {
-                const logoUrl = settings.site_logo;
-
-                // Update desktop header college seals
-                document.querySelectorAll('.college-seal').forEach(seal => {
-                    if (!seal.dataset.fallbackHtml) {
-                        seal.dataset.fallbackHtml = seal.innerHTML;
-                    }
-                    seal.classList.add('has-custom-logo');
-                    seal.style.overflow = 'hidden';
-                    seal.innerHTML = `<img src="${logoUrl}" alt="College Logo" style="width: 100%; height: 100%; object-fit: contain; border-radius: 50%;">`;
-                    const img = seal.querySelector('img');
-                    if (img) {
-                        img.onerror = function () {
-                            seal.innerHTML = seal.dataset.fallbackHtml || '';
-                            seal.classList.remove('has-custom-logo');
-                        };
-                    }
-                });
-
-                // Update mobile header & drawer seals
-                document.querySelectorAll('.mobile-seal').forEach(seal => {
-                    if (!seal.dataset.fallbackHtml) {
-                        seal.dataset.fallbackHtml = seal.innerHTML;
-                    }
-                    seal.classList.add('has-custom-logo');
-                    seal.style.overflow = 'hidden';
-                    seal.innerHTML = `<img src="${logoUrl}" alt="College Logo" style="width: 100%; height: 100%; object-fit: contain; border-radius: 50%;">`;
-                    const img = seal.querySelector('img');
-                    if (img) {
-                        img.onerror = function () {
-                            seal.innerHTML = seal.dataset.fallbackHtml || '';
-                            seal.classList.remove('has-custom-logo');
-                        };
-                    }
-                });
-            }
+            // 4. Update & cache Site Logo on public website header and mobile navbar
+            applySiteLogo(settings.site_logo);
         } catch (err) {
             console.log('[CMS Loader]: Operating with default static fallback content.');
         }
@@ -242,10 +254,14 @@ window.closeCreditsModalOnBackdrop = function (event) {
     }
 
     function initAll() {
+        applyCachedLogoImmediately();
         initCreditsModal();
         initMobileNavigation();
         loadCMSSettings();
     }
+
+    // Apply cached logo immediately during parsing so it renders before first paint
+    applyCachedLogoImmediately();
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', initAll);

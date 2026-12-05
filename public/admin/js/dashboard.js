@@ -2040,8 +2040,10 @@ function updateAdminPanelHeaderLogo(logoUrl) {
     if (!brandIcon) return;
 
     if (logoUrl && !logoUrl.includes('default-logo.svg')) {
+        try { localStorage.setItem('sgrwjc_site_logo', logoUrl); } catch (e) {}
         brandIcon.innerHTML = `<img src="${logoUrl}" alt="Site Logo" style="width: 100%; height: 100%; object-fit: contain; border-radius: 6px;">`;
     } else {
+        try { localStorage.removeItem('sgrwjc_site_logo'); } catch (e) {}
         brandIcon.innerHTML = `<i class="fas fa-university"></i>`;
     }
 }

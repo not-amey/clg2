@@ -310,7 +310,7 @@
         <!-- Left Panel -->
         <div class="left-panel">
             <div class="left-content">
-                <div class="college-logo-left">SG</div>
+                <a href="/" class="college-logo-left" title="Go to Home Page" style="text-decoration: none;">SG</a>
                 <h1 class="college-title-left">Shriman G. R. Warange Junior College</h1>
                 <p class="college-sub-left">Administrative Portal</p>
             </div>
@@ -321,7 +321,7 @@
             <div class="form-wrapper">
                 <!-- Mobile Branding -->
                 <div class="mobile-header">
-                    <div class="mobile-logo">SG</div>
+                    <a href="/" class="mobile-logo" title="Go to Home Page" style="text-decoration: none;">SG</a>
                     <div class="mobile-title">Shriman G. R. Warange Junior College</div>
                 </div>
 
@@ -492,21 +492,32 @@
             }
         });
 
+        function applyLoginLogo(url) {
+            if (!url || url.includes('default-logo.svg')) return;
+            try { localStorage.setItem('sgrwjc_site_logo', url); } catch (e) {}
+            document.querySelectorAll('.college-logo-left, .mobile-logo').forEach(el => {
+                if (el.dataset.appliedLogo === url) return;
+                el.dataset.appliedLogo = url;
+                el.innerHTML = `<img src="${url}" alt="Logo" style="width: 100%; height: 100%; object-fit: contain; border-radius: 50%;">`;
+                el.style.overflow = 'hidden';
+            });
+        }
+
+        try {
+            const cachedLoginLogo = localStorage.getItem('sgrwjc_site_logo');
+            if (cachedLoginLogo) applyLoginLogo(cachedLoginLogo);
+        } catch (e) {}
+
         async function loadLoginBranding() {
             try {
                 const res = await fetch('/api/settings');
                 if (!res.ok) return;
                 const data = await res.json();
-                if (data.success && data.data && data.data.site_logo && !data.data.site_logo.includes('default-logo.svg')) {
-                    const logoLeft = document.querySelector('.college-logo-left');
-                    if (logoLeft) {
-                        logoLeft.innerHTML = `<img src="${data.data.site_logo}" alt="Logo" style="width: 100%; height: 100%; object-fit: contain; border-radius: 50%;">`;
-                        logoLeft.style.overflow = 'hidden';
-                    }
-                    const mobileLogo = document.querySelector('.mobile-logo');
-                    if (mobileLogo) {
-                        mobileLogo.innerHTML = `<img src="${data.data.site_logo}" alt="Logo" style="width: 100%; height: 100%; object-fit: contain; border-radius: 50%;">`;
-                        mobileLogo.style.overflow = 'hidden';
+                if (data.success && data.data) {
+                    if (data.data.site_logo && !data.data.site_logo.includes('default-logo.svg')) {
+                        applyLoginLogo(data.data.site_logo);
+                    } else {
+                        try { localStorage.removeItem('sgrwjc_site_logo'); } catch (e) {}
                     }
                 }
             } catch (e) {}
