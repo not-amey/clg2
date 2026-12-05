@@ -1012,8 +1012,62 @@ function getStudentDownloadData(s) {
         enrollmentYear: year,
         status,
         documentStatus,
+        documentPath: s.document_path || null,
         date
     };
+}
+
+async function fetchStudentAttachmentForExport(rawUrl) {
+    if (!rawUrl) return null;
+    const fullUrl = rawUrl.startsWith('http') ? rawUrl : `${window.location.origin}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`;
+    const looksLikePdf = /\.pdf(\?.*)?$/i.test(fullUrl);
+    if (looksLikePdf) {
+        return { isImage: false, url: fullUrl };
+    }
+
+    let objectUrl = null;
+    try {
+        const res = await fetch(fullUrl, { mode: 'cors' });
+        if (!res.ok) return { isImage: false, url: fullUrl };
+
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        const blob = await res.blob();
+        const blobType = (blob.type || contentType || '').toLowerCase();
+
+        if (!blobType.startsWith('image/') && !/\.(png|jpe?g|webp|gif)(\?.*)?$/i.test(fullUrl)) {
+            return { isImage: false, url: fullUrl };
+        }
+
+        objectUrl = URL.createObjectURL(blob);
+        const img = await new Promise((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = reject;
+            el.src = objectUrl;
+        });
+
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth || img.width || 300;
+        canvas.height = img.naturalHeight || img.height || 300;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+        const dataUrl = canvas.toDataURL('image/png');
+        const base64 = dataUrl.split(',')[1];
+        return {
+            isImage: true,
+            url: fullUrl,
+            dataUrl,
+            base64,
+            width: canvas.width,
+            height: canvas.height
+        };
+    } catch (err) {
+        console.warn('Could not load attachment as image for export:', err);
+        return { isImage: false, url: fullUrl };
+    } finally {
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+    }
 }
 
 async function getStudentForDownload(id) {
@@ -1036,12 +1090,118 @@ async function downloadStudentExcel(id) {
         return;
     }
 
+    const d = getStudentDownloadData(s);
+    const fileName = formatStudentFileName(d.fullName, d.rollNumber, 'xlsx');
+
+    if (typeof ExcelJS !== 'undefined') {
+        try {
+            showToast('Preparing Excel with student details...', 'info');
+            const attachment = d.documentPath ? await fetchStudentAttachmentForExport(d.documentPath) : null;
+
+            const workbook = new ExcelJS.Workbook();
+            const worksheet = workbook.addWorksheet('Student');
+            worksheet.columns = [{ width: 24 }, { width: 44 }];
+
+            const titleRow = worksheet.addRow(['SHRIMAN G. R. WARANGE JUNIOR COLLEGE']);
+            worksheet.mergeCells('A1:B1');
+            titleRow.font = { bold: true, size: 13, color: { argb: 'FFFFFFFF' } };
+            titleRow.alignment = { horizontal: 'center', vertical: 'middle' };
+            titleRow.height = 24;
+            titleRow.eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } }; });
+
+            const subRow = worksheet.addRow(['STUDENT OFFICIAL RECORD']);
+            worksheet.mergeCells('A2:B2');
+            subRow.font = { bold: false, size: 10, color: { argb: 'FFCBD5E1' } };
+            subRow.alignment = { horizontal: 'center', vertical: 'middle' };
+            subRow.height = 18;
+            subRow.eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } }; });
+
+            worksheet.addRow([]);
+
+            const headerRow = worksheet.addRow(['Field', 'Details']);
+            headerRow.font = { bold: true, size: 10, color: { argb: 'FF1E3A8A' } };
+            headerRow.height = 20;
+            headerRow.eachCell(c => {
+                c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+                c.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
+            });
+
+            const detailRows = [
+                ['Full Name', d.fullName],
+                ['Blood Group', d.bloodGroup],
+                ['Roll Number', d.rollNumber],
+                ['Standard', d.standard],
+                ['Stream', d.stream],
+                ['Division', d.division],
+                ['Phone Number', d.phone],
+                ['Email Address', d.email],
+                ['Enrollment Year', d.enrollmentYear],
+                ['Status', d.status],
+                ['Document Uploaded', d.documentStatus],
+                ['Record Date', d.date]
+            ];
+
+            detailRows.forEach(([label, val]) => {
+                const r = worksheet.addRow([label, val]);
+                r.height = 19;
+                r.getCell(1).font = { bold: true, size: 10, color: { argb: 'FF334155' } };
+                r.getCell(2).font = { size: 10, color: { argb: 'FF0F172A' } };
+                r.eachCell(c => {
+                    c.border = { top: { style: 'thin', color: { argb: 'FFE2E8F0' } }, bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } }, left: { style: 'thin', color: { argb: 'FFE2E8F0' } }, right: { style: 'thin', color: { argb: 'FFE2E8F0' } } };
+                });
+            });
+
+            if (d.documentPath) {
+                const linkRow = worksheet.addRow(['Attached File Link', { text: 'Open Uploaded Document / Photo', hyperlink: d.documentPath }]);
+                linkRow.height = 20;
+                linkRow.getCell(1).font = { bold: true, size: 10, color: { argb: 'FF334155' } };
+                linkRow.getCell(2).font = { underline: true, size: 10, color: { argb: 'FF2563EB' } };
+            }
+
+            if (attachment && attachment.isImage) {
+                worksheet.addRow([]);
+                const photoTitleRow = worksheet.addRow(['Attached Student Photo / Document']);
+                worksheet.mergeCells(`A${photoTitleRow.number}:B${photoTitleRow.number}`);
+                photoTitleRow.font = { bold: true, size: 10, color: { argb: 'FF1E3A8A' } };
+
+                const maxPx = 220;
+                const scale = Math.min(maxPx / attachment.width, maxPx / attachment.height, 1);
+                const drawW = Math.round(attachment.width * scale);
+                const drawH = Math.round(attachment.height * scale);
+
+                const imageId = workbook.addImage({
+                    base64: attachment.base64,
+                    extension: 'png'
+                });
+                const startRowZeroIdx = worksheet.rowCount;
+                worksheet.addImage(imageId, {
+                    tl: { col: 0.1, row: startRowZeroIdx + 0.1 },
+                    ext: { width: drawW, height: drawH }
+                });
+            }
+
+            const buffer = await workbook.xlsx.writeBuffer();
+            const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+            const blobUrl = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = blobUrl;
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+            showToast(`Downloaded ${fileName}`, 'success');
+            return;
+        } catch (err) {
+            console.warn('ExcelJS export error, falling back to SheetJS:', err);
+        }
+    }
+
     if (typeof XLSX === 'undefined') {
         showToast('Excel library not loaded. Please refresh.', 'error');
         return;
     }
 
-    const d = getStudentDownloadData(s);
     const rows = [
         ['SHRIMAN G. R. WARANGE JUNIOR COLLEGE'],
         ['STUDENT OFFICIAL RECORD'],
@@ -1058,6 +1218,7 @@ async function downloadStudentExcel(id) {
         ['Enrollment Year', d.enrollmentYear],
         ['Status', d.status],
         ['Document Uploaded', d.documentStatus],
+        ...(d.documentPath ? [['Attached File URL', d.documentPath]] : []),
         ['Record Date', d.date]
     ];
 
@@ -1066,7 +1227,6 @@ async function downloadStudentExcel(id) {
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Student');
 
-    const fileName = formatStudentFileName(d.fullName, d.rollNumber, 'xlsx');
     XLSX.writeFile(workbook, fileName);
     showToast(`Downloaded ${fileName}`, 'success');
 }
@@ -1085,6 +1245,8 @@ async function downloadStudentPDF(id) {
     }
 
     const d = getStudentDownloadData(s);
+    const attachment = d.documentPath ? await fetchStudentAttachmentForExport(d.documentPath) : null;
+
     const doc = new jsPDFClass({
         orientation: 'portrait',
         unit: 'mm',
@@ -1092,6 +1254,7 @@ async function downloadStudentPDF(id) {
     });
 
     const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
     const margin = 20;
     const contentWidth = pageWidth - (margin * 2);
 
@@ -1139,11 +1302,12 @@ async function downloadStudentPDF(id) {
         ['Email Address', d.email],
         ['Enrollment Year', d.enrollmentYear],
         ['Status', d.status],
+        ['Document Uploaded', d.documentStatus],
         ['Admission Date', d.date]
     ];
 
     const startY = 58;
-    const rowHeight = 9.5;
+    const rowHeight = 9;
     const col1Width = 48;
 
     items.forEach((item, index) => {
@@ -1157,7 +1321,7 @@ async function downloadStudentPDF(id) {
 
         // Bottom line
         doc.setDrawColor(241, 245, 249);
-        doc.line(margin, y + 3.5, pageWidth - margin, y + 3.5);
+        doc.line(margin, y + 3, pageWidth - margin, y + 3);
 
         // Label
         doc.setFont('helvetica', 'bold');
@@ -1173,12 +1337,73 @@ async function downloadStudentPDF(id) {
     });
 
     // Outer table border
+    const tableHeight = items.length * rowHeight;
     doc.setDrawColor(203, 213, 225);
     doc.setLineWidth(0.4);
-    doc.rect(margin, startY - 6, contentWidth, items.length * rowHeight);
+    doc.rect(margin, startY - 6, contentWidth, tableHeight);
+
+    let currentY = startY - 6 + tableHeight + 10;
+
+    // Attached Photo / Document Section
+    if (d.documentPath && attachment) {
+        if (attachment.isImage && attachment.dataUrl) {
+            const maxW = 75;
+            const maxH = 60;
+            const scale = Math.min(maxW / attachment.width, maxH / attachment.height);
+            const drawW = attachment.width * scale;
+            const drawH = attachment.height * scale;
+            const cardHeight = drawH + 22;
+
+            if (currentY + cardHeight + 16 > pageHeight) {
+                doc.addPage();
+                currentY = 20;
+            }
+
+            doc.setFillColor(248, 250, 252);
+            doc.setDrawColor(203, 213, 225);
+            doc.rect(margin, currentY, contentWidth, cardHeight, 'FD');
+
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(9.5);
+            doc.setTextColor(30, 58, 138);
+            doc.text('ATTACHED STUDENT PHOTO / DOCUMENT', margin + 5, currentY + 7);
+
+            const imgX = margin + 5;
+            const imgY = currentY + 11;
+            doc.addImage(attachment.dataUrl, 'PNG', imgX, imgY, drawW, drawH);
+
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(8.5);
+            doc.setTextColor(37, 99, 235);
+            doc.textWithLink('Open Original Attachment', imgX + drawW + 8, imgY + 8, { url: attachment.url });
+
+            currentY += cardHeight + 10;
+        } else {
+            const cardHeight = 18;
+            if (currentY + cardHeight + 16 > pageHeight) {
+                doc.addPage();
+                currentY = 20;
+            }
+            doc.setFillColor(248, 250, 252);
+            doc.setDrawColor(203, 213, 225);
+            doc.rect(margin, currentY, contentWidth, cardHeight, 'FD');
+
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(9.5);
+            doc.setTextColor(30, 58, 138);
+            doc.text('ATTACHED DOCUMENT', margin + 5, currentY + 7);
+
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(8.5);
+            doc.setTextColor(37, 99, 235);
+            doc.textWithLink('Open Attached File', margin + 5, currentY + 13, { url: attachment.url });
+
+            currentY += cardHeight + 10;
+        }
+    }
 
     // Footer
-    const footerY = startY + (items.length * rowHeight) + 16;
+    const footerY = Math.min(currentY + 6, pageHeight - 12);
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(8);
     doc.setTextColor(148, 163, 184);
