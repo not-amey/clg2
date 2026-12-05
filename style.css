@@ -135,12 +135,11 @@ a {
 }
 
 .college-brand:hover .college-seal {
-    transform: scale(1.03);
     box-shadow: 0 6px 14px rgba(0, 0, 0, 0.18);
 }
 
 .college-seal {
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
+    transition: box-shadow 0.2s ease;
     width: 65px;
     height: 65px;
     background: linear-gradient(135deg, var(--navy-primary) 0%, var(--navy-dark) 100%);
