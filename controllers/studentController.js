@@ -3,8 +3,8 @@ const { uploadToSupabase } = require('../utils/supabase');
 const { logAudit } = require('../utils/auditLogger');
 const { success, error } = require('../utils/response');
 
-const DIV_LETTER_TO_NUM = { 'A': 1, 'B': 2, 'C': 3, 'D': 4 };
-const DIV_NUM_TO_LETTER = { 1: 'A', 2: 'B', 3: 'C', 4: 'D' };
+const DIV_LETTER_TO_NUM = { 'A': 1, 'B': 2, 'C': 3, 'D': 4, 'E': 5 };
+const DIV_NUM_TO_LETTER = { 1: 'A', 2: 'B', 3: 'C', 4: 'D', 5: 'E' };
 
 function encodeSem(standard, division) {
     const is12 = standard && (standard.toString().includes('12') || standard === 12);
@@ -15,9 +15,18 @@ function encodeSem(standard, division) {
 
 function decodeSem(semester, docPath) {
     let division = 'A';
+    let bloodGroup = null;
     if (docPath) {
-        const m = docPath.match(/div[:=]([A-D])/i);
+        const m = docPath.match(/div[:=]([A-E])/i);
         if (m) division = m[1].toUpperCase();
+        const bgMatch = docPath.match(/bg=([^&#]+)/i);
+        if (bgMatch) {
+            try {
+                bloodGroup = decodeURIComponent(bgMatch[1]);
+            } catch (e) {
+                bloodGroup = bgMatch[1];
+            }
+        }
     }
 
     let standard = '11th';
@@ -38,13 +47,21 @@ function decodeSem(semester, docPath) {
         standard = '11th';
     }
 
-    return { standard, division };
+    return { standard, division, blood_group: bloodGroup };
 }
 
 function cleanDocPath(docPath) {
     if (!docPath) return null;
-    if (docPath.startsWith('div:') || docPath.startsWith('#div=')) return null;
-    return docPath.replace(/#div=[A-D]/i, '');
+    if (docPath.startsWith('div:') || docPath.startsWith('meta:') || docPath.startsWith('#div=')) return null;
+    return docPath.split('#')[0];
+}
+
+function encodeStudentDocMeta(fileUrl, div, bloodGroup) {
+    const bgPart = bloodGroup ? `&bg=${encodeURIComponent(bloodGroup.trim())}` : '';
+    if (fileUrl) {
+        return `${fileUrl}#div=${div}${bgPart}`;
+    }
+    return bloodGroup ? `meta:div=${div}${bgPart}` : `div:${div}`;
 }
 
 /**
@@ -108,7 +125,7 @@ async function getAll(req, res) {
             }
 
             if (standard || division) {
-                const divNums = division ? [DIV_LETTER_TO_NUM[division] || 1] : [1, 2, 3, 4];
+                const divNums = division ? [DIV_LETTER_TO_NUM[division] || 1] : [1, 2, 3, 4, 5];
                 let semValues = [];
                 if (!standard || standard.includes('11')) {
                     divNums.forEach(d => semValues.push(110 + d));
@@ -139,7 +156,7 @@ async function getAll(req, res) {
         const totalPages = Math.ceil(totalItems / limit) || 1;
 
         const students = (data || []).map(s => {
-            const { standard: std, division: div } = decodeSem(s.semester, s.document_path);
+            const { standard: std, division: div, blood_group } = decodeSem(s.semester, s.document_path);
             const deptName = s.departments ? s.departments.name : null;
             return {
                 ...s,
@@ -147,6 +164,7 @@ async function getAll(req, res) {
                 department_code: s.departments ? s.departments.code : null,
                 standard: std,
                 division: div,
+                blood_group: blood_group,
                 stream: deptName || 'Science',
                 document_path: cleanDocPath(s.document_path),
                 departments: undefined
@@ -182,7 +200,7 @@ async function getById(req, res) {
             return error(res, 'Student record not found.', 404);
         }
 
-        const { standard: std, division: div } = decodeSem(s.semester, s.document_path);
+        const { standard: std, division: div, blood_group } = decodeSem(s.semester, s.document_path);
         const deptName = s.departments ? s.departments.name : null;
 
         const student = {
@@ -191,6 +209,7 @@ async function getById(req, res) {
             department_code: s.departments ? s.departments.code : null,
             standard: std,
             division: div,
+            blood_group: blood_group,
             stream: deptName || 'Science',
             document_path: cleanDocPath(s.document_path),
             departments: undefined
@@ -208,7 +227,7 @@ async function getById(req, res) {
  */
 async function create(req, res) {
     try {
-        const { roll_number, full_name, email, phone, department_id, stream, standard, division, semester, enrollment_year, status } = req.body;
+        const { roll_number, full_name, email, phone, department_id, stream, standard, division, blood_group, semester, enrollment_year, status } = req.body;
         
         let document_path = null;
         if (req.file) {
@@ -223,7 +242,7 @@ async function create(req, res) {
 
         const div = (division || 'A').toString().trim().toUpperCase();
         const sem = encodeSem(standard || semester, div);
-        const storedDocPath = document_path ? `${document_path}#div=${div}` : `div:${div}`;
+        const storedDocPath = encodeStudentDocMeta(document_path, div, blood_group);
 
         const hasCustomEmail = email && email.trim();
         const cleanEmail = hasCustomEmail ? email.trim() : `${roll_number.trim().toLowerCase().replace(/[^a-z0-9]/g, '_')}@student.local`;
@@ -284,7 +303,7 @@ async function create(req, res) {
 async function update(req, res) {
     try {
         const studentId = req.params.id;
-        const { roll_number, full_name, email, phone, department_id, stream, standard, division, semester, enrollment_year, status } = req.body;
+        const { roll_number, full_name, email, phone, department_id, stream, standard, division, blood_group, semester, enrollment_year, status } = req.body;
 
         const { data: current } = await supabase.from('students').select('*').eq('id', studentId).single();
         if (!current) {
@@ -300,16 +319,13 @@ async function update(req, res) {
         const currentDecoded = decodeSem(current.semester, current.document_path);
         const div = division ? division.toString().trim().toUpperCase() : currentDecoded.division;
         const sem = encodeSem(standard || currentDecoded.standard, div);
+        const resolvedBloodGroup = blood_group !== undefined ? blood_group : currentDecoded.blood_group;
 
-        let document_path = current.document_path;
+        let uploadedDocUrl = cleanDocPath(current.document_path);
         if (req.file) {
-            const rawUpload = await uploadToSupabase(req.file.buffer, req.file.originalname, req.file.mimetype, 'student_documents');
-            document_path = `${rawUpload}#div=${div}`;
-        } else if (current.document_path && !current.document_path.startsWith('div:')) {
-            document_path = `${cleanDocPath(current.document_path)}#div=${div}`;
-        } else {
-            document_path = `div:${div}`;
+            uploadedDocUrl = await uploadToSupabase(req.file.buffer, req.file.originalname, req.file.mimetype, 'student_documents');
         }
+        const document_path = encodeStudentDocMeta(uploadedDocUrl, div, resolvedBloodGroup);
 
         const hasCustomEmail = email && email.trim();
         const cleanEmail = hasCustomEmail ? email.trim() : `${roll_number.trim().toLowerCase().replace(/[^a-z0-9]/g, '_')}@student.local`;

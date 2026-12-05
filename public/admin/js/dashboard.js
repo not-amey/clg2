@@ -236,43 +236,61 @@ async function loadDashboardStats() {
 /* ================= 2. STUDENTS ================= */
 
 function populateYearPicker(selectedYear = null) {
-    const yearSelect = document.getElementById('modal-student-year');
-    if (!yearSelect) return;
+    const yearInput = document.getElementById('modal-student-year');
+    if (!yearInput) return;
 
     const currentYear = new Date().getFullYear();
-    const startYear = currentYear - 5;
-    const endYear = currentYear + 2;
-    const targetYear = selectedYear ? parseInt(selectedYear, 10) : currentYear;
-
-    let html = '';
-    for (let y = endYear; y >= startYear; y--) {
-        html += `<option value="${y}" ${y === targetYear ? 'selected' : ''}>${y}</option>`;
-    }
-    yearSelect.innerHTML = html;
+    yearInput.value = selectedYear ? String(parseInt(selectedYear, 10) || currentYear) : String(currentYear);
 }
 
-function handleStandardChange() {
+function buildStudentRollPrefix(std, stream, div) {
+    const streamMap = { 'Commerce': 'C', 'Science': 'S', 'Arts': 'A' };
+    const stdMap = { '11th': '11', '12th': '12' };
+    const divMap = { 'A': '1', 'B': '2', 'C': '3', 'D': '4', 'E': '5' };
+
+    return (streamMap[stream] || '') + (stdMap[std] || '') + (divMap[(div || '').toUpperCase()] || '');
+}
+
+function updateAutoRollNumber() {
+    const rollInput = document.getElementById('modal-student-roll');
+    if (!rollInput) return;
+
+    const std = document.getElementById('modal-student-standard')?.value || '';
+    const stream = document.getElementById('modal-student-stream')?.value || '';
+    const div = document.getElementById('modal-student-division')?.value || '';
+
+    const newPrefix = buildStudentRollPrefix(std, stream, div);
+    const prevPrefix = rollInput.dataset.autoPrefix || '';
+    const currentVal = (rollInput.value || '').trim();
+
+    let suffix = '';
+    if (prevPrefix && currentVal.toUpperCase().startsWith(prevPrefix.toUpperCase())) {
+        suffix = currentVal.slice(prevPrefix.length);
+    } else if (/^\d+$/.test(currentVal)) {
+        suffix = currentVal;
+    } else if (/^[CSA](?:11|12)[1-5](\d*)$/i.test(currentVal)) {
+        suffix = currentVal.replace(/^[CSA](?:11|12)[1-5]/i, '');
+    } else if (currentVal && !newPrefix) {
+        suffix = currentVal;
+    }
+
+    rollInput.value = newPrefix + suffix;
+    rollInput.dataset.autoPrefix = newPrefix;
+}
+
+function handleStandardChange(skipRollUpdate = false) {
     const standardSelect = document.getElementById('modal-student-standard');
-    const streamSelect = document.getElementById('modal-student-stream');
-    if (!standardSelect || !streamSelect) return;
+    if (!standardSelect) return;
 
-    const selectedStd = standardSelect.value;
-    if (selectedStd) {
-        streamSelect.disabled = false;
-        if (streamSelect.options.length > 0 && streamSelect.options[0].value === '') {
-            streamSelect.options[0].text = 'Select Stream';
-        }
+    if (standardSelect.value) {
         clearFieldError('modal-student-standard', 'error-student-standard');
-    } else {
-        streamSelect.disabled = true;
-        streamSelect.value = '';
-        if (streamSelect.options.length > 0 && streamSelect.options[0].value === '') {
-            streamSelect.options[0].text = 'Select Standard first';
-        }
+    }
+    if (!skipRollUpdate) {
+        updateAutoRollNumber();
     }
 }
 
-function handleStreamChange() {
+function handleStreamChange(skipRollUpdate = false) {
     const streamSelect = document.getElementById('modal-student-stream');
     if (!streamSelect) return;
     if (streamSelect.value) {
@@ -283,12 +301,18 @@ function handleStreamChange() {
             deptInput.value = deptObj.id;
         }
     }
+    if (!skipRollUpdate) {
+        updateAutoRollNumber();
+    }
 }
 
-function handleDivisionChange() {
+function handleDivisionChange(skipRollUpdate = false) {
     const divSelect = document.getElementById('modal-student-division');
     if (divSelect && divSelect.value) {
         clearFieldError('modal-student-division', 'error-student-division');
+    }
+    if (!skipRollUpdate) {
+        updateAutoRollNumber();
     }
 }
 
@@ -523,7 +547,7 @@ function getStudentClassMeta(s) {
 function updateKnownClasses(students, totalItems) {
     const standards = ['11th', '12th'];
     const streams = ['Science', 'Commerce', 'Arts'];
-    const divisions = ['A', 'B', 'C', 'D'];
+    const divisions = ['A', 'B', 'C', 'D', 'E'];
     const classes = [];
 
     standards.forEach(std => {
@@ -642,6 +666,7 @@ function toggleAllClassGroups(collapse) {
 function renderStudentRow(s) {
     const hasRealEmail = s.email && !s.email.endsWith('@student.local');
     const contactText = hasRealEmail ? s.email : (s.phone ? 'Phone: ' + s.phone : 'No Contact Info');
+    const bloodText = s.blood_group ? ` • Blood: ${s.blood_group}` : '';
     const std = s.standard || ((s.semester === 12 || s.semester === 2) ? '12th' : '11th');
     const strm = s.stream || s.department_name || 'Science';
     const div = s.division || 'A';
@@ -651,7 +676,7 @@ function renderStudentRow(s) {
         <td><strong>${s.roll_number}</strong></td>
         <td>
             <div style="font-weight: 600;">${s.full_name}</div>
-            <div style="font-size: 0.78rem; color: var(--text-muted);">${contactText}</div>
+            <div style="font-size: 0.78rem; color: var(--text-muted);">${contactText}${bloodText}</div>
         </td>
         <td><span class="badge" style="background: #1E293B; border: 1px solid #334155; color: #E2E8F0;">${std}</span></td>
         <td><span class="badge" style="background: #1E293B; border: 1px solid #334155; color: #E2E8F0;">${strm}</span></td>
@@ -722,7 +747,7 @@ function renderStudentTable(students) {
     // Within each group, students naturally sorted by Roll Number (Prefix A-Z, then numeric value)
     const standards = ['11th', '12th'];
     const streams = ['Science', 'Commerce', 'Arts'];
-    const divisions = ['A', 'B', 'C', 'D'];
+    const divisions = ['A', 'B', 'C', 'D', 'E'];
     const groups = [];
     standards.forEach(std => {
         streams.forEach(stream => {
@@ -846,7 +871,15 @@ function openStudentModal(id = null) {
     document.getElementById('modal-student-title').textContent = id ? 'Edit Student Record' : 'Add New Student';
     clearStudentValidationErrors();
     populateYearPicker();
-    handleStandardChange();
+
+    const rollInput = document.getElementById('modal-student-roll');
+    if (rollInput) {
+        rollInput.value = '';
+        rollInput.dataset.autoPrefix = '';
+    }
+
+    const bloodSelect = document.getElementById('modal-student-blood');
+    if (bloodSelect) bloodSelect.value = '';
 
     const divSelect = document.getElementById('modal-student-division');
     if (divSelect) divSelect.value = '';
@@ -860,15 +893,15 @@ function openStudentModal(id = null) {
         apiRequest(`/api/students/${id}`).then(res => {
             if (res.success) {
                 const s = res.data;
-                document.getElementById('modal-student-roll').value = s.roll_number || '';
                 document.getElementById('modal-student-name').value = s.full_name || '';
+                if (bloodSelect) bloodSelect.value = s.blood_group || '';
                 const hasRealEmail = s.email && !s.email.endsWith('@student.local');
                 document.getElementById('modal-student-email').value = hasRealEmail ? s.email : '';
                 document.getElementById('modal-student-phone').value = s.phone || '';
 
                 const stdVal = s.standard || ((s.semester === 12 || s.semester === 2) ? '12th' : '11th');
                 document.getElementById('modal-student-standard').value = stdVal;
-                handleStandardChange();
+                handleStandardChange(true);
 
                 let streamVal = s.stream || s.department_name;
                 if (!streamVal && s.department_id && state.departments.length > 0) {
@@ -877,11 +910,19 @@ function openStudentModal(id = null) {
                 }
                 if (streamVal) {
                     document.getElementById('modal-student-stream').value = streamVal;
-                    handleStreamChange();
+                    handleStreamChange(true);
                 }
 
+                const divVal = s.division || 'A';
                 if (divSelect) {
-                    divSelect.value = s.division || 'A';
+                    divSelect.value = divVal;
+                }
+
+                if (rollInput) {
+                    const currentRoll = s.roll_number || '';
+                    rollInput.value = currentRoll;
+                    const expectedPrefix = buildStudentRollPrefix(stdVal, streamVal, divVal);
+                    rollInput.dataset.autoPrefix = (expectedPrefix && currentRoll.toUpperCase().startsWith(expectedPrefix.toUpperCase())) ? expectedPrefix : '';
                 }
 
                 populateYearPicker(s.enrollment_year);
@@ -951,6 +992,7 @@ function getStudentDownloadData(s) {
     const std = s.standard || ((s.semester === 12 || s.semester === 2) ? '12th' : '11th');
     const strm = s.stream || s.department_name || 'Science';
     const div = s.division || 'A';
+    const bloodGroup = s.blood_group || 'Not Provided';
     const phone = s.phone || 'Not Provided';
     const email = hasRealEmail ? s.email : 'Not Provided';
     const year = s.enrollment_year ? String(s.enrollment_year) : 'N/A';
@@ -960,6 +1002,7 @@ function getStudentDownloadData(s) {
 
     return {
         fullName: s.full_name || 'N/A',
+        bloodGroup,
         rollNumber: s.roll_number || 'N/A',
         standard: std,
         stream: strm,
@@ -1005,6 +1048,7 @@ async function downloadStudentExcel(id) {
         [],
         ['Field', 'Details'],
         ['Full Name', d.fullName],
+        ['Blood Group', d.bloodGroup],
         ['Roll Number', d.rollNumber],
         ['Standard', d.standard],
         ['Stream', d.stream],
@@ -1086,6 +1130,7 @@ async function downloadStudentPDF(id) {
     // Table rows
     const items = [
         ['Full Name', d.fullName],
+        ['Blood Group', d.bloodGroup],
         ['Roll Number', d.rollNumber],
         ['Standard', d.standard],
         ['Stream', d.stream],
