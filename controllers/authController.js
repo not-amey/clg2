@@ -24,13 +24,41 @@ async function login(req, res) {
         const cleanPassword = (password || '');
 
         // Fetch admin from Supabase (case-insensitive username or email)
-        const { data: admins } = await supabase
+        let admin = null;
+        let queryErr = null;
+
+        const byUser = await supabase
             .from('admins')
             .select('*')
-            .or(`username.ilike.${cleanUsername},email.ilike.${cleanUsername}`)
+            .ilike('username', cleanUsername)
             .limit(1);
 
-        const admin = (admins && admins.length > 0) ? admins[0] : null;
+        if (byUser.error) {
+            queryErr = byUser.error;
+        } else if (byUser.data && byUser.data.length > 0) {
+            admin = byUser.data[0];
+        } else {
+            const byEmail = await supabase
+                .from('admins')
+                .select('*')
+                .ilike('email', cleanUsername)
+                .limit(1);
+            if (byEmail.error) {
+                queryErr = byEmail.error;
+            } else if (byEmail.data && byEmail.data.length > 0) {
+                admin = byEmail.data[0];
+            }
+        }
+
+        if (queryErr) {
+            console.error('[Login DB Query Error]:', queryErr.message || queryErr);
+            return error(res, 'Database connection error during login. Please check server configuration.', 500);
+        }
+
+        if (!admin && (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY)) {
+            console.error('[Login Config Error]: Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY (RLS blocks anon reads on admins).');
+            return error(res, 'Server configuration error: SUPABASE_SERVICE_ROLE_KEY is missing in environment variables.', 500);
+        }
 
         // Check account lock status
         if (admin && admin.lock_until) {
