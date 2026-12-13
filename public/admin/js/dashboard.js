@@ -22,15 +22,30 @@ window.addEventListener('pageshow', (event) => {
 
 document.addEventListener('DOMContentLoaded', async () => {
     initAdminResponsiveUI();
+
+    const navEntries = performance.getEntriesByType('navigation');
+    const isReload = navEntries.length > 0 && navEntries[0].type === 'reload';
+
+    // Apply cached brand logo immediately so sidebar does not flicker
+    try {
+        const cachedLogo = localStorage.getItem('sgrwjc_site_logo');
+        if (cachedLogo) updateAdminPanelHeaderLogo(cachedLogo);
+    } catch (e) {}
+
+    // Fire startup API requests in parallel with session check instead of waiting sequentially
+    const statsPromise = isReload ? null : fetchDashboardStats().catch(err => ({ __error: err }));
+    if (!isReload) {
+        loadAdminHeaderLogo();
+        loadDepartments();
+    }
+
     const user = await checkSession();
     if (!user) return;
 
     const authGuard = document.getElementById('admin-auth-guard');
     if (authGuard) authGuard.remove();
 
-    loadAdminHeaderLogo();
-    await loadDepartments();
-    switchTab('dashboard');
+    switchTab('dashboard', statsPromise);
 });
 
 function initAdminResponsiveUI() {
@@ -119,7 +134,7 @@ function initAdminResponsiveUI() {
     });
 }
 
-function switchTab(tabId) {
+function switchTab(tabId, prefetchedStatsPromise = null) {
     state.currentTab = tabId;
 
     // Highlight sidebar item
@@ -159,7 +174,7 @@ function switchTab(tabId) {
     if (activeSec) activeSec.style.display = 'block';
 
     // Fetch view data
-    if (tabId === 'dashboard') loadDashboardStats();
+    if (tabId === 'dashboard') loadDashboardStats(prefetchedStatsPromise);
     else if (tabId === 'students') loadStudents();
     else if (tabId === 'faculty') loadFaculty();
     else if (tabId === 'courses') loadCourses();
@@ -196,19 +211,32 @@ function populateDepartmentSelects() {
 }
 
 /* ================= 1. DASHBOARD ================= */
-async function loadDashboardStats() {
+function fetchDashboardStats() {
+    return apiRequest('/api/dashboard/stats');
+}
+
+function setStatValue(id, value) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.remove('stat-loading');
+    el.removeAttribute('aria-busy');
+    el.textContent = value;
+}
+
+async function loadDashboardStats(prefetchedPromise = null) {
     try {
-        const res = await apiRequest('/api/dashboard/stats');
-        if (!res.success) return;
+        const res = await (prefetchedPromise || fetchDashboardStats());
+        if (res && res.__error) throw res.__error;
+        if (!res || !res.success) return;
 
-        const { counts, recentLogs, deptBreakdown } = res.data;
+        const { counts, recentLogs } = res.data;
 
-        if (document.getElementById('stat-students')) document.getElementById('stat-students').textContent = counts.totalStudents;
-        if (document.getElementById('stat-faculty')) document.getElementById('stat-faculty').textContent = counts.totalFaculty;
-        if (document.getElementById('stat-courses')) document.getElementById('stat-courses').textContent = counts.totalCourses;
-        if (document.getElementById('stat-notices')) document.getElementById('stat-notices').textContent = counts.activeNotices;
-        if (document.getElementById('stat-apps')) document.getElementById('stat-apps').textContent = counts.pendingApplications;
-        if (document.getElementById('stat-admins')) document.getElementById('stat-admins').textContent = counts.activeAdmins;
+        setStatValue('stat-students', counts.totalStudents);
+        setStatValue('stat-faculty', counts.totalFaculty);
+        setStatValue('stat-courses', counts.totalCourses);
+        setStatValue('stat-notices', counts.activeNotices);
+        setStatValue('stat-apps', counts.pendingApplications);
+        setStatValue('stat-admins', counts.activeAdmins);
 
         // Render Recent Activity Stream
         const logsContainer = document.getElementById('recent-activity-list');
@@ -229,6 +257,9 @@ async function loadDashboardStats() {
             `).join('');
         }
     } catch (err) {
+        if (err && err.status === 401) return;
+        setStatValue('stat-students', '—');
+        setStatValue('stat-admins', '—');
         showToast('Failed to load dashboard stats', 'error');
     }
 }
@@ -2020,7 +2051,13 @@ const CMS_DEFAULTS = {
     img_assembly: 'https://raw.githubusercontent.com/not-amey/clgsite/main/prayer.png',
     img_lab: 'https://raw.githubusercontent.com/not-amey/clgsite/main/lab.png',
     img_principal: 'https://raw.githubusercontent.com/not-amey/clgsite/main/lab.png',
-    site_logo: '/images/default-logo.svg'
+    site_logo: '/images/default-logo.svg',
+    cms_teachers: JSON.stringify([
+        { id: 'teacher_1', name: 'Example 1', designation: 'Lecturer — Science', qualification: 'M.Sc., B.Ed.', photo: '/images/teacher-placeholder.png' },
+        { id: 'teacher_2', name: 'Example 2', designation: 'Lecturer — Mathematics', qualification: 'M.Sc., B.Ed.', photo: '/images/teacher-placeholder.png' },
+        { id: 'teacher_3', name: 'Example 3', designation: 'Lecturer — Commerce', qualification: 'M.Com., B.Ed.', photo: '/images/teacher-placeholder.png' },
+        { id: 'teacher_4', name: 'Example 4', designation: 'Lecturer — Arts', qualification: 'M.A., B.Ed.', photo: '/images/teacher-placeholder.png' }
+    ])
 };
 
 async function loadAdminHeaderLogo() {
@@ -2095,8 +2132,206 @@ async function loadCMSSettings() {
         }
 
         updateAdminPanelHeaderLogo(currentLogoUrl);
+
+        // Populate CMS Teachers list
+        let parsedTeachers = [];
+        try {
+            const rawTeachers = settings.cms_teachers || CMS_DEFAULTS.cms_teachers;
+            parsedTeachers = typeof rawTeachers === 'string' ? JSON.parse(rawTeachers) : rawTeachers;
+        } catch (e) {
+            parsedTeachers = JSON.parse(CMS_DEFAULTS.cms_teachers);
+        }
+        state.cmsTeachers = Array.isArray(parsedTeachers) ? parsedTeachers : [];
+        renderCMSTeachersList();
     } catch (err) {
         showToast('Failed to load CMS settings', 'error');
+    }
+}
+
+function escapeCMSHtml(str) {
+    return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function renderCMSTeachersList() {
+    const listEl = document.getElementById('cms-teachers-list');
+    if (!listEl) return;
+
+    const teachers = state.cmsTeachers || [];
+    if (teachers.length === 0) {
+        listEl.innerHTML = `
+            <div style="grid-column: 1 / -1; text-align: center; padding: 1.5rem; color: #94A3B8; background: #0B1120; border: 1px dashed #334155; border-radius: 6px; font-size: 0.85rem;">
+                No teachers added yet. Click <strong>Add Teacher</strong> above to add faculty members.
+            </div>
+        `;
+        return;
+    }
+
+    const placeholder = '/images/teacher-placeholder.png';
+    listEl.innerHTML = teachers.map(t => {
+        const photoUrl = escapeCMSHtml((t.photo && t.photo.trim()) ? t.photo.trim() : placeholder);
+        const name = escapeCMSHtml(t.name);
+        const designation = escapeCMSHtml(t.designation);
+        const qualification = escapeCMSHtml(t.qualification);
+        const safeId = escapeCMSHtml(t.id);
+        return `
+            <div style="background: #0F172A; border: 1px solid #334155; border-radius: 6px; padding: 1rem; display: flex; flex-direction: column; gap: 0.75rem;">
+                <div style="display: flex; align-items: center; gap: 0.85rem;">
+                    <img src="${photoUrl}" alt="${name}" onerror="this.onerror=null;this.src='${placeholder}';" style="width: 52px; height: 52px; border-radius: 50%; object-fit: cover; border: 2px solid #334155; background: #e5e7eb; flex-shrink: 0;">
+                    <div style="min-width: 0; flex: 1;">
+                        <div style="font-weight: 600; color: #F8FAFC; font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${name}</div>
+                        <div style="font-size: 0.78rem; color: #93C5FD; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${designation}</div>
+                        <div style="font-size: 0.76rem; color: #94A3B8; margin-top: 2px;"><strong>Qual:</strong> ${qualification}</div>
+                    </div>
+                </div>
+                <div style="display: flex; gap: 0.5rem; justify-content: flex-end; border-top: 1px solid #1E293B; padding-top: 0.65rem;">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="openCMSTeacherModal('${safeId}')">
+                        <i class="fas fa-edit"></i> Edit
+                    </button>
+                    <button type="button" class="btn btn-danger btn-sm" onclick="removeCMSTeacher('${safeId}')">
+                        <i class="fas fa-trash"></i> Remove
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function openCMSTeacherModal(teacherId = null) {
+    const form = document.getElementById('cms-teacher-form');
+    if (form) form.reset();
+
+    const idEl = document.getElementById('cms-teacher-id');
+    const titleEl = document.getElementById('modal-cms-teacher-title');
+    const nameEl = document.getElementById('cms-teacher-name');
+    const desigEl = document.getElementById('cms-teacher-designation');
+    const qualEl = document.getElementById('cms-teacher-qualification');
+    const photoUrlEl = document.getElementById('cms-teacher-photo-url');
+    const photoPreviewEl = document.getElementById('cms-teacher-photo-preview');
+    const submitBtn = document.getElementById('modal-cms-teacher-submit');
+
+    const placeholder = '/images/teacher-placeholder.png';
+
+    if (teacherId) {
+        const teacher = (state.cmsTeachers || []).find(t => String(t.id) === String(teacherId));
+        if (!teacher) return;
+
+        if (idEl) idEl.value = teacher.id;
+        if (titleEl) titleEl.textContent = 'Edit Teacher';
+        if (nameEl) nameEl.value = teacher.name || '';
+        if (desigEl) desigEl.value = teacher.designation || '';
+        if (qualEl) qualEl.value = teacher.qualification || '';
+        const photo = (teacher.photo && teacher.photo.trim()) ? teacher.photo.trim() : placeholder;
+        if (photoUrlEl) photoUrlEl.value = photo;
+        if (photoPreviewEl) photoPreviewEl.src = photo;
+        if (submitBtn) submitBtn.innerHTML = '<i class="fas fa-save"></i> Save Changes';
+    } else {
+        if (idEl) idEl.value = '';
+        if (titleEl) titleEl.textContent = 'Add Teacher';
+        if (photoUrlEl) photoUrlEl.value = placeholder;
+        if (photoPreviewEl) photoPreviewEl.src = placeholder;
+        if (submitBtn) submitBtn.innerHTML = '<i class="fas fa-plus"></i> Add Teacher';
+    }
+
+    openModal('modal-cms-teacher');
+}
+
+function resetCMSTeacherPhoto() {
+    const placeholder = '/images/teacher-placeholder.png';
+    const photoUrlEl = document.getElementById('cms-teacher-photo-url');
+    const photoPreviewEl = document.getElementById('cms-teacher-photo-preview');
+    const fileInput = document.getElementById('cms-teacher-photo-file');
+    if (photoUrlEl) photoUrlEl.value = placeholder;
+    if (photoPreviewEl) photoPreviewEl.src = placeholder;
+    if (fileInput) fileInput.value = '';
+}
+
+async function handleCMSTeacherPhotoUpload(event) {
+    const fileInput = event.target;
+    if (!fileInput || !fileInput.files || fileInput.files.length === 0) return;
+
+    const file = fileInput.files[0];
+    const formData = new FormData();
+    formData.append('key', 'teacher_photo');
+    formData.append('image', file);
+
+    try {
+        showToast('Uploading teacher photo...', 'info');
+        const res = await apiRequest('/api/settings/upload-image', 'POST', formData, true);
+        if (res && res.success && res.data && res.data.url) {
+            const photoUrlEl = document.getElementById('cms-teacher-photo-url');
+            const photoPreviewEl = document.getElementById('cms-teacher-photo-preview');
+            if (photoUrlEl) photoUrlEl.value = res.data.url;
+            if (photoPreviewEl) photoPreviewEl.src = res.data.url;
+            showToast('Teacher photo uploaded!', 'success');
+        }
+    } catch (err) {
+        showToast(err.message || 'Failed to upload teacher photo', 'error');
+    }
+}
+
+async function saveCMSTeacher(e) {
+    e.preventDefault();
+    const id = document.getElementById('cms-teacher-id')?.value.trim() || '';
+    const name = document.getElementById('cms-teacher-name')?.value.trim() || '';
+    const designation = document.getElementById('cms-teacher-designation')?.value.trim() || '';
+    const qualification = document.getElementById('cms-teacher-qualification')?.value.trim() || '';
+    const photo = document.getElementById('cms-teacher-photo-url')?.value.trim() || '/images/teacher-placeholder.png';
+
+    if (!name || !designation || !qualification) {
+        showToast('Please enter Name, Designation, and Qualification', 'error');
+        return;
+    }
+
+    const teachers = Array.isArray(state.cmsTeachers) ? [...state.cmsTeachers] : [];
+    if (id) {
+        const idx = teachers.findIndex(t => String(t.id) === String(id));
+        if (idx >= 0) {
+            teachers[idx] = { ...teachers[idx], name, designation, qualification, photo };
+        }
+    } else {
+        teachers.push({
+            id: `teacher_${Date.now()}`,
+            name,
+            designation,
+            qualification,
+            photo
+        });
+    }
+
+    try {
+        const res = await apiRequest('/api/settings', 'POST', { cms_teachers: JSON.stringify(teachers) });
+        if (res.success) {
+            state.cmsTeachers = teachers;
+            renderCMSTeachersList();
+            closeModal('modal-cms-teacher');
+            showToast(id ? 'Teacher updated successfully!' : 'Teacher added successfully!', 'success');
+        }
+    } catch (err) {
+        showToast(err.message || 'Failed to save teacher', 'error');
+    }
+}
+
+async function removeCMSTeacher(teacherId) {
+    const teachers = Array.isArray(state.cmsTeachers) ? [...state.cmsTeachers] : [];
+    const target = teachers.find(t => String(t.id) === String(teacherId));
+    const label = target ? target.name : 'this teacher';
+    if (!confirm(`Remove "${label}" from the Teachers section?`)) return;
+
+    const updated = teachers.filter(t => String(t.id) !== String(teacherId));
+    try {
+        const res = await apiRequest('/api/settings', 'POST', { cms_teachers: JSON.stringify(updated) });
+        if (res.success) {
+            state.cmsTeachers = updated;
+            renderCMSTeachersList();
+            showToast('Teacher removed successfully!', 'success');
+        }
+    } catch (err) {
+        showToast(err.message || 'Failed to remove teacher', 'error');
     }
 }
 
@@ -2116,6 +2351,9 @@ async function saveCMSSettings() {
                 payload[k] = val !== '' ? val : CMS_DEFAULTS[k];
             }
         });
+        if (Array.isArray(state.cmsTeachers)) {
+            payload.cms_teachers = JSON.stringify(state.cmsTeachers);
+        }
 
         const res = await apiRequest('/api/settings', 'POST', payload);
         if (res.success) {

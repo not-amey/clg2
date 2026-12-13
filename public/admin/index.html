@@ -112,7 +112,7 @@
                         <div class="glass-card stat-card">
                             <div class="stat-icon students"><i class="fas fa-user-graduate"></i></div>
                             <div class="stat-info">
-                                <h3 id="stat-students">0</h3>
+                                <h3 id="stat-students" class="stat-loading" aria-busy="true" aria-label="Loading total enrolled students">&nbsp;</h3>
                                 <p>Total Enrolled Students</p>
                             </div>
                         </div>
@@ -121,7 +121,7 @@
                         <div class="glass-card stat-card">
                             <div class="stat-icon admins"><i class="fas fa-user-shield"></i></div>
                             <div class="stat-info">
-                                <h3 id="stat-admins">0</h3>
+                                <h3 id="stat-admins" class="stat-loading" aria-busy="true" aria-label="Loading active system admins">&nbsp;</h3>
                                 <p>Active System Admins</p>
                             </div>
                         </div>
@@ -479,6 +479,26 @@
                             </div>
                         </div>
 
+                        <!-- Section F: Teachers (Academic Streams Page) -->
+                        <div class="glass-card" id="cms-teachers-section">
+                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; border-bottom: 1px solid #1E293B; padding-bottom: 0.75rem; margin-bottom: 1rem;">
+                                <div>
+                                    <h3 style="font-size: 1rem; color: #F8FAFC; margin: 0;">
+                                        <i class="fas fa-chalkboard-teacher" style="color: #94A3B8; margin-right: 0.5rem;"></i> Teachers (Academic Streams Page)
+                                    </h3>
+                                    <p style="font-size: 0.8rem; color: #94A3B8; margin-top: 0.25rem;">
+                                        Add, edit, or remove teachers displayed in the Teachers section below Academic Streams.
+                                    </p>
+                                </div>
+                                <button type="button" class="btn btn-primary btn-sm" onclick="openCMSTeacherModal()">
+                                    <i class="fas fa-plus"></i> Add Teacher
+                                </button>
+                            </div>
+                            <div id="cms-teachers-list" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem;">
+                                <!-- Dynamically populated via dashboard.js -->
+                            </div>
+                        </div>
+
                     </div>
                     
                     <div style="margin-top: 1.5rem; text-align: right;">
@@ -657,6 +677,55 @@
             <button class="btn btn-primary" onclick="confirm2FAEnable()" style="width: 100%; justify-content: center;">
                 <i class="fas fa-shield-alt"></i> Verify & Enable 2FA
             </button>
+        </div>
+    </div>
+
+    <!-- MODAL: Add / Edit CMS Teacher -->
+    <div id="modal-cms-teacher" class="modal-overlay">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 id="modal-cms-teacher-title">Add Teacher</h3>
+                <button class="close-modal" onclick="closeModal('modal-cms-teacher')">&times;</button>
+            </div>
+            <form id="cms-teacher-form" onsubmit="saveCMSTeacher(event)">
+                <input type="hidden" id="cms-teacher-id" value="">
+                <input type="hidden" id="cms-teacher-photo-url" value="/images/teacher-placeholder.png">
+                <div class="form-grid">
+                    <div class="form-group full-width" style="display: flex; align-items: center; gap: 1rem; background: #0B1120; padding: 0.85rem; border: 1px solid #1E293B; border-radius: 6px;">
+                        <img id="cms-teacher-photo-preview" src="/images/teacher-placeholder.png" alt="Teacher Preview" style="width: 64px; height: 64px; border-radius: 50%; object-fit: cover; border: 2px solid #334155; background: #e5e7eb;">
+                        <div style="flex: 1; min-width: 0;">
+                            <label style="display: block; font-size: 0.85rem; color: #F8FAFC; margin-bottom: 0.35rem;">Photo (Optional)</label>
+                            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
+                                <input type="file" id="cms-teacher-photo-file" accept="image/*" style="display: none;" onchange="handleCMSTeacherPhotoUpload(event)">
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('cms-teacher-photo-file').click()">
+                                    <i class="fas fa-upload"></i> Upload Photo
+                                </button>
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="resetCMSTeacherPhoto()">
+                                    <i class="fas fa-undo"></i> Use Placeholder
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="form-group full-width">
+                        <label>Teacher Name *</label>
+                        <input type="text" id="cms-teacher-name" class="form-control" placeholder="e.g. Example 1" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Designation *</label>
+                        <input type="text" id="cms-teacher-designation" class="form-control" placeholder="e.g. Lecturer — Science" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Qualification *</label>
+                        <input type="text" id="cms-teacher-qualification" class="form-control" placeholder="e.g. M.Sc., B.Ed." required>
+                    </div>
+                </div>
+                <div style="margin-top: 1.5rem; display: flex; justify-content: flex-end; gap: 0.75rem;">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal('modal-cms-teacher')">Cancel</button>
+                    <button type="submit" id="modal-cms-teacher-submit" class="btn btn-primary">
+                        <i class="fas fa-save"></i> Save Teacher
+                    </button>
+                </div>
+            </form>
         </div>
     </div>
 

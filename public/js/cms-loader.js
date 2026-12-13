@@ -195,9 +195,59 @@ window.closeCreditsModalOnBackdrop = function (event) {
 
             // 4. Update & cache Site Logo on public website header and mobile navbar
             applySiteLogo(settings.site_logo);
+
+            // 5. Render CMS Teachers section (courses.html)
+            renderCMSTeachers(settings.cms_teachers);
         } catch (err) {
             console.log('[CMS Loader]: Operating with default static fallback content.');
         }
+    }
+
+    function escapeHtml(str) {
+        return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function renderCMSTeachers(rawTeachers) {
+        const grid = document.getElementById('cms-teachers-grid');
+        if (!grid || !rawTeachers) return;
+
+        let teachers = [];
+        try {
+            teachers = typeof rawTeachers === 'string' ? JSON.parse(rawTeachers) : rawTeachers;
+        } catch (e) {
+            return;
+        }
+        if (!Array.isArray(teachers)) return;
+
+        if (teachers.length === 0) {
+            grid.innerHTML = `<p style="grid-column: 1 / -1; color: var(--text-muted); font-size: 14px;">Faculty details will be updated shortly.</p>`;
+            return;
+        }
+
+        const placeholder = '/images/teacher-placeholder.png';
+        grid.innerHTML = teachers.map(t => {
+            const name = escapeHtml(t.name || 'Faculty Member');
+            const designation = escapeHtml(t.designation || 'Lecturer');
+            const qualification = escapeHtml(t.qualification || '—');
+            const photoUrl = escapeHtml((t.photo && t.photo.trim()) ? t.photo.trim() : placeholder);
+            return `
+                <article class="teacher-card">
+                    <div class="teacher-photo-wrap">
+                        <img src="${photoUrl}" alt="${name}" class="teacher-photo" onerror="this.onerror=null;this.src='${placeholder}';">
+                    </div>
+                    <div class="teacher-card-body">
+                        <h4 class="teacher-name">${name}</h4>
+                        <span class="teacher-designation">${designation}</span>
+                        <div class="teacher-qualification"><strong>Qualification:</strong> ${qualification}</div>
+                    </div>
+                </article>
+            `;
+        }).join('');
     }
 
     function initMobileNavigation() {

@@ -2,6 +2,37 @@ const supabase = require('../database/db');
 
 const SUPABASE_BUCKET = process.env.SUPABASE_BUCKET || 'college-assets';
 
+const DEFAULT_TEACHERS = [
+    {
+        id: 'teacher_1',
+        name: 'Example 1',
+        designation: 'Lecturer — Science',
+        qualification: 'M.Sc., B.Ed.',
+        photo: '/images/teacher-placeholder.png'
+    },
+    {
+        id: 'teacher_2',
+        name: 'Example 2',
+        designation: 'Lecturer — Mathematics',
+        qualification: 'M.Sc., B.Ed.',
+        photo: '/images/teacher-placeholder.png'
+    },
+    {
+        id: 'teacher_3',
+        name: 'Example 3',
+        designation: 'Lecturer — Commerce',
+        qualification: 'M.Com., B.Ed.',
+        photo: '/images/teacher-placeholder.png'
+    },
+    {
+        id: 'teacher_4',
+        name: 'Example 4',
+        designation: 'Lecturer — Arts',
+        qualification: 'M.A., B.Ed.',
+        photo: '/images/teacher-placeholder.png'
+    }
+];
+
 const DEFAULT_SETTINGS = {
     hero_motto: 'KNOWLEDGE • DISCIPLINE • CHARACTER',
     hero_title: 'Shriman G. R. Warange Junior College',
@@ -19,7 +50,8 @@ const DEFAULT_SETTINGS = {
     img_assembly: 'https://raw.githubusercontent.com/not-amey/clgsite/main/prayer.png',
     img_lab: 'https://raw.githubusercontent.com/not-amey/clgsite/main/lab.png',
     img_principal: 'https://raw.githubusercontent.com/not-amey/clgsite/main/lab.png',
-    site_logo: '/images/default-logo.svg'
+    site_logo: '/images/default-logo.svg',
+    cms_teachers: JSON.stringify(DEFAULT_TEACHERS)
 };
 
 /**
@@ -74,11 +106,17 @@ async function updateSiteSettings(settingsMap) {
     const keys = Object.keys(settingsMap);
     if (keys.length === 0) return true;
 
-    const upsertArray = keys.map(k => ({
-        key: k,
-        value: (settingsMap[k] && settingsMap[k].trim() !== '') ? settingsMap[k].trim() : (DEFAULT_SETTINGS[k] || ''),
-        updated_at: new Date().toISOString()
-    }));
+    const upsertArray = keys.map(k => {
+        const raw = settingsMap[k];
+        const strVal = (raw !== undefined && raw !== null)
+            ? (typeof raw === 'string' ? raw.trim() : JSON.stringify(raw))
+            : '';
+        return {
+            key: k,
+            value: strVal !== '' ? strVal : (DEFAULT_SETTINGS[k] || ''),
+            updated_at: new Date().toISOString()
+        };
+    });
 
     const { error } = await supabase.from('site_settings').upsert(upsertArray);
     if (error) {
@@ -94,7 +132,9 @@ async function updateSiteSettings(settingsMap) {
  */
 async function uploadImageSetting(key, fileBuffer, mimeType, fileName) {
     const publicUrl = await uploadToSupabase(fileBuffer, fileName, mimeType, 'cms_images');
-    await updateSiteSettings({ [key]: publicUrl });
+    if (key !== 'teacher_photo') {
+        await updateSiteSettings({ [key]: publicUrl });
+    }
     return publicUrl;
 }
 
