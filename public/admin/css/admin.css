@@ -1310,6 +1310,25 @@ textarea.form-control {
     font-weight: 600 !important;
 }
 
+.btn-danger-solid {
+    background: #DC2626 !important;
+    color: #FFFFFF !important;
+    border: 1px solid #EF4444 !important;
+}
+
+.btn-danger-solid:hover:not(:disabled) {
+    background: #B91C1C !important;
+    border-color: #DC2626 !important;
+    color: #FFFFFF !important;
+}
+
+.btn-danger-solid:disabled {
+    background: rgba(127, 29, 29, 0.35) !important;
+    color: rgba(255, 255, 255, 0.45) !important;
+    border-color: rgba(239, 68, 68, 0.25) !important;
+    cursor: not-allowed !important;
+}
+
 .danger-check-box {
     display: flex;
     align-items: flex-start;

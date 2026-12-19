@@ -3102,7 +3102,11 @@ async function proceedToDropStep2() {
 
     const summaryEl = document.getElementById('drop-selected-summary');
     if (summaryEl) {
-        summaryEl.innerHTML = `<strong>Selected to Drop:</strong> ${selected.map(s => escapeHtml(s.label)).join(', ')}`;
+        summaryEl.textContent = '';
+        const labelStrong = document.createElement('strong');
+        labelStrong.textContent = 'Selected to Drop: ';
+        summaryEl.appendChild(labelStrong);
+        summaryEl.appendChild(document.createTextNode(selected.map(s => s.label).join(', ')));
     }
 
     closeModal('modal-drop-db-step1');
