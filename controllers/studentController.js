@@ -16,6 +16,7 @@ function encodeSem(standard, division) {
 function decodeSem(semester, docPath) {
     let division = 'A';
     let bloodGroup = null;
+    let sharedEmail = null;
     if (docPath) {
         const m = docPath.match(/div[:=]([A-E])/i);
         if (m) division = m[1].toUpperCase();
@@ -25,6 +26,14 @@ function decodeSem(semester, docPath) {
                 bloodGroup = decodeURIComponent(bgMatch[1]);
             } catch (e) {
                 bloodGroup = bgMatch[1];
+            }
+        }
+        const emMatch = docPath.match(/em=([^&#]+)/i);
+        if (emMatch) {
+            try {
+                sharedEmail = decodeURIComponent(emMatch[1]);
+            } catch (e) {
+                sharedEmail = emMatch[1];
             }
         }
     }
@@ -47,7 +56,7 @@ function decodeSem(semester, docPath) {
         standard = '11th';
     }
 
-    return { standard, division, blood_group: bloodGroup };
+    return { standard, division, blood_group: bloodGroup, email: sharedEmail };
 }
 
 function cleanDocPath(docPath) {
@@ -56,12 +65,26 @@ function cleanDocPath(docPath) {
     return docPath.split('#')[0];
 }
 
-function encodeStudentDocMeta(fileUrl, div, bloodGroup) {
+function encodeStudentDocMeta(fileUrl, div, bloodGroup, sharedEmail) {
     const bgPart = bloodGroup ? `&bg=${encodeURIComponent(bloodGroup.trim())}` : '';
+    const emPart = sharedEmail ? `&em=${encodeURIComponent(sharedEmail.trim())}` : '';
     if (fileUrl) {
-        return `${fileUrl}#div=${div}${bgPart}`;
+        return `${fileUrl}#div=${div}${bgPart}${emPart}`;
     }
-    return bloodGroup ? `meta:div=${div}${bgPart}` : `div:${div}`;
+    return (bloodGroup || sharedEmail) ? `meta:div=${div}${bgPart}${emPart}` : `div:${div}`;
+}
+
+function isUniqueConstraintError(err, columnHint) {
+    if (!err || err.code !== '23505') return false;
+    if (!columnHint) return true;
+    const text = `${err.message || ''} ${err.details || ''} ${err.hint || ''}`.toLowerCase();
+    return text.includes(columnHint.toLowerCase());
+}
+
+function makeFallbackStudentEmail(rollNumber) {
+    const slug = (rollNumber || 'student').trim().toLowerCase().replace(/[^a-z0-9]/g, '_');
+    const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    return `${slug}_${suffix}@student.local`;
 }
 
 /**
@@ -156,10 +179,11 @@ async function getAll(req, res) {
         const totalPages = Math.ceil(totalItems / limit) || 1;
 
         const students = (data || []).map(s => {
-            const { standard: std, division: div, blood_group } = decodeSem(s.semester, s.document_path);
+            const { standard: std, division: div, blood_group, email: sharedEmail } = decodeSem(s.semester, s.document_path);
             const deptName = s.departments ? s.departments.name : null;
             return {
                 ...s,
+                email: sharedEmail || s.email,
                 department_name: deptName,
                 department_code: s.departments ? s.departments.code : null,
                 standard: std,
@@ -200,11 +224,12 @@ async function getById(req, res) {
             return error(res, 'Student record not found.', 404);
         }
 
-        const { standard: std, division: div, blood_group } = decodeSem(s.semester, s.document_path);
+        const { standard: std, division: div, blood_group, email: sharedEmail } = decodeSem(s.semester, s.document_path);
         const deptName = s.departments ? s.departments.name : null;
 
         const student = {
             ...s,
+            email: sharedEmail || s.email,
             department_name: deptName,
             department_code: s.departments ? s.departments.code : null,
             standard: std,
@@ -223,12 +248,39 @@ async function getById(req, res) {
 }
 
 /**
+ * Check if another student already uses the given roll number (case-insensitive)
+ */
+async function hasDuplicateRollNumber(rollNumber, excludeId = null) {
+    const cleanRoll = (rollNumber || '').trim();
+    if (!cleanRoll) return false;
+
+    const escapedRoll = cleanRoll.replace(/[\\%_]/g, '\\$&');
+    let query = supabase
+        .from('students')
+        .select('id, roll_number')
+        .ilike('roll_number', escapedRoll)
+        .limit(5);
+
+    if (excludeId !== null && excludeId !== undefined) {
+        query = query.neq('id', excludeId);
+    }
+
+    const { data } = await query;
+    return (data || []).some(r => (r.roll_number || '').trim().toLowerCase() === cleanRoll.toLowerCase());
+}
+
+/**
  * Create New Student
  */
 async function create(req, res) {
     try {
         const { roll_number, full_name, email, phone, department_id, stream, standard, division, blood_group, semester, enrollment_year, status } = req.body;
-        
+        const cleanRoll = (roll_number || '').trim();
+
+        if (await hasDuplicateRollNumber(cleanRoll)) {
+            return error(res, 'Student with this roll number already exists.', 400);
+        }
+
         let document_path = null;
         if (req.file) {
             document_path = await uploadToSupabase(req.file.buffer, req.file.originalname, req.file.mimetype, 'student_documents');
@@ -244,39 +296,43 @@ async function create(req, res) {
         const sem = encodeSem(standard || semester, div);
         const storedDocPath = encodeStudentDocMeta(document_path, div, blood_group);
 
-        const hasCustomEmail = email && email.trim();
-        const cleanEmail = hasCustomEmail ? email.trim() : `${roll_number.trim().toLowerCase().replace(/[^a-z0-9]/g, '_')}@student.local`;
+        const hasCustomEmail = Boolean(email && email.trim());
+        const cleanEmail = hasCustomEmail ? email.trim() : `${cleanRoll.toLowerCase().replace(/[^a-z0-9]/g, '_')}@student.local`;
 
-        let dupFilter = `roll_number.eq.${roll_number}`;
-        if (hasCustomEmail) {
-            dupFilter += `,email.eq.${cleanEmail}`;
-        }
+        const payload = {
+            roll_number: cleanRoll,
+            full_name,
+            email: cleanEmail,
+            phone: phone ? phone.trim() : null,
+            department_id: resolvedDeptId,
+            semester: sem,
+            enrollment_year: parseInt(enrollment_year, 10) || new Date().getFullYear(),
+            status: status || 'active',
+            document_path: storedDocPath
+        };
 
-        const { data: existing } = await supabase
+        let { data: inserted, error: insertErr } = await supabase
             .from('students')
-            .select('id')
-            .or(dupFilter)
-            .limit(1);
-
-        if (existing && existing.length > 0) {
-            return error(res, 'Student with this roll number or email already exists.', 400);
-        }
-
-        const { data: inserted, error: insertErr } = await supabase
-            .from('students')
-            .insert({
-                roll_number,
-                full_name,
-                email: cleanEmail,
-                phone: phone ? phone.trim() : null,
-                department_id: resolvedDeptId,
-                semester: sem,
-                enrollment_year: parseInt(enrollment_year, 10) || new Date().getFullYear(),
-                status: status || 'active',
-                document_path: storedDocPath
-            })
+            .insert(payload)
             .select('id')
             .single();
+
+        if (insertErr && isUniqueConstraintError(insertErr, 'roll_number')) {
+            return error(res, 'Student with this roll number already exists.', 400);
+        }
+
+        if (insertErr && hasCustomEmail && isUniqueConstraintError(insertErr, 'email')) {
+            const retryPayload = {
+                ...payload,
+                email: makeFallbackStudentEmail(cleanRoll),
+                document_path: encodeStudentDocMeta(document_path, div, blood_group, cleanEmail)
+            };
+            ({ data: inserted, error: insertErr } = await supabase
+                .from('students')
+                .insert(retryPayload)
+                .select('id')
+                .single());
+        }
 
         if (insertErr) throw insertErr;
 
@@ -286,7 +342,7 @@ async function create(req, res) {
             action: 'CREATE_STUDENT',
             entityType: 'STUDENT',
             entityId: inserted.id,
-            details: `Added student ${full_name} (${roll_number})`,
+            details: `Added student ${full_name} (${cleanRoll})`,
             req
         });
 
@@ -304,10 +360,15 @@ async function update(req, res) {
     try {
         const studentId = req.params.id;
         const { roll_number, full_name, email, phone, department_id, stream, standard, division, blood_group, semester, enrollment_year, status } = req.body;
+        const cleanRoll = (roll_number || '').trim();
 
         const { data: current } = await supabase.from('students').select('*').eq('id', studentId).single();
         if (!current) {
             return error(res, 'Student not found.', 404);
+        }
+
+        if (await hasDuplicateRollNumber(cleanRoll, studentId)) {
+            return error(res, 'Another student with this roll number already exists.', 400);
         }
 
         let resolvedDeptId = department_id ? parseInt(department_id, 10) : (current.department_id || null);
@@ -327,39 +388,44 @@ async function update(req, res) {
         }
         const document_path = encodeStudentDocMeta(uploadedDocUrl, div, resolvedBloodGroup);
 
-        const hasCustomEmail = email && email.trim();
-        const cleanEmail = hasCustomEmail ? email.trim() : `${roll_number.trim().toLowerCase().replace(/[^a-z0-9]/g, '_')}@student.local`;
+        const hasCustomEmail = Boolean(email && email.trim());
+        const cleanEmail = hasCustomEmail ? email.trim() : `${cleanRoll.toLowerCase().replace(/[^a-z0-9]/g, '_')}@student.local`;
 
-        let dupFilter = `roll_number.eq.${roll_number}`;
-        if (hasCustomEmail) {
-            dupFilter += `,email.eq.${cleanEmail}`;
-        }
+        const payload = {
+            roll_number: cleanRoll,
+            full_name,
+            email: cleanEmail,
+            phone: phone ? phone.trim() : null,
+            department_id: resolvedDeptId,
+            semester: sem,
+            enrollment_year: parseInt(enrollment_year, 10) || current.enrollment_year,
+            status: status || current.status,
+            document_path
+        };
 
-        const { data: duplicate } = await supabase
+        let { error: updateErr } = await supabase
             .from('students')
-            .select('id')
-            .or(dupFilter)
-            .neq('id', studentId)
-            .limit(1);
-
-        if (duplicate && duplicate.length > 0) {
-            return error(res, 'Another student with this roll number or email already exists.', 400);
-        }
-
-        const { error: updateErr } = await supabase
-            .from('students')
-            .update({
-                roll_number,
-                full_name,
-                email: cleanEmail,
-                phone: phone ? phone.trim() : null,
-                department_id: resolvedDeptId,
-                semester: sem,
-                enrollment_year: parseInt(enrollment_year, 10) || current.enrollment_year,
-                status: status || current.status,
-                document_path
-            })
+            .update(payload)
             .eq('id', studentId);
+
+        if (updateErr && isUniqueConstraintError(updateErr, 'roll_number')) {
+            return error(res, 'Another student with this roll number already exists.', 400);
+        }
+
+        if (updateErr && hasCustomEmail && isUniqueConstraintError(updateErr, 'email')) {
+            const retryEmail = (current.email && current.email.endsWith('@student.local'))
+                ? current.email
+                : makeFallbackStudentEmail(cleanRoll);
+            const retryPayload = {
+                ...payload,
+                email: retryEmail,
+                document_path: encodeStudentDocMeta(uploadedDocUrl, div, resolvedBloodGroup, cleanEmail)
+            };
+            ({ error: updateErr } = await supabase
+                .from('students')
+                .update(retryPayload)
+                .eq('id', studentId));
+        }
 
         if (updateErr) throw updateErr;
 
@@ -369,7 +435,7 @@ async function update(req, res) {
             action: 'UPDATE_STUDENT',
             entityType: 'STUDENT',
             entityId: studentId,
-            details: `Updated student record for ${full_name} (${roll_number})`,
+            details: `Updated student record for ${full_name} (${cleanRoll})`,
             req
         });
 
