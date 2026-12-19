@@ -510,9 +510,9 @@
 
                         <div class="danger-action-panel">
                             <div class="danger-action-info">
-                                <h3><i class="fas fa-database" style="color: #F87171; margin-right: 0.45rem;"></i> Drop Database</h3>
+                                <h3><i class="fas fa-database" style="color: #F87171; margin-right: 0.45rem;"></i> Drop Database Records</h3>
                                 <p>
-                                    Permanently deletes all records from <strong>Students</strong>, <strong>Faculty</strong>, <strong>Courses</strong>, <strong>Notices</strong>, <strong>Admissions Applications</strong>, <strong>Password Resets</strong>, and <strong>Security Audit Logs</strong>.
+                                    Choose exactly which table(s) you want to permanently clear (for example <strong>Students</strong>, <strong>Notices</strong>, <strong>Security Logs</strong>, or all operational tables).
                                 </p>
                                 <p class="danger-safe-note">
                                     <i class="fas fa-shield-alt"></i> Admin login accounts, Departments (Streams), and CMS Website Content/Logo stay intact so you will not be locked out.
@@ -751,20 +751,35 @@
         </div>
     </div>
 
-    <!-- MODAL: Drop Database Confirmation Box 1 of 2 -->
+    <!-- MODAL: Drop Database Confirmation Box 1 of 2 (Choose What to Drop) -->
     <div id="modal-drop-db-step1" class="modal-overlay">
-        <div class="modal-content" style="max-width: 500px; border-color: rgba(239, 68, 68, 0.5);">
+        <div class="modal-content" style="max-width: 540px; border-color: rgba(239, 68, 68, 0.5);">
             <div class="modal-header" style="border-bottom-color: rgba(239, 68, 68, 0.25);">
-                <h3 style="color: #FCA5A5;"><i class="fas fa-exclamation-triangle" style="margin-right: 0.45rem;"></i> Confirmation 1 of 2 — Drop Database</h3>
+                <h3 style="color: #FCA5A5;"><i class="fas fa-exclamation-triangle" style="margin-right: 0.45rem;"></i> Confirmation 1 of 2 — Select What to Drop</h3>
                 <button class="close-modal" onclick="closeModal('modal-drop-db-step1')">&times;</button>
             </div>
-            <div style="font-size: 0.9rem; color: #CBD5E1; line-height: 1.55;">
-                <p style="margin-bottom: 0.9rem;">
-                    You are about to permanently wipe all operational data in the database (students, faculty, courses, notices, applications, and logs).
-                </p>
-                <label class="danger-check-box" for="drop-confirm-box-1">
+            <div style="font-size: 0.9rem; color: #CBD5E1; line-height: 1.5;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.65rem;">
+                    <span style="font-weight: 600; color: #F8FAFC;">Which table(s) do you want to drop?</span>
+                    <div style="display: flex; gap: 0.4rem;">
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="toggleAllDropTargets(true)" style="padding: 0.2rem 0.55rem; font-size: 0.72rem;">Select All</button>
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="toggleAllDropTargets(false)" style="padding: 0.2rem 0.55rem; font-size: 0.72rem;">Clear</button>
+                    </div>
+                </div>
+
+                <div class="danger-target-grid">
+                    <label class="danger-target-item"><input type="checkbox" name="drop-target" value="students" data-label="Students" onchange="updateDropStep1Button()"> <span>Students</span></label>
+                    <label class="danger-target-item"><input type="checkbox" name="drop-target" value="audit_logs" data-label="Security Audit Logs" onchange="updateDropStep1Button()"> <span>Security Audit Logs</span></label>
+                    <label class="danger-target-item"><input type="checkbox" name="drop-target" value="notices" data-label="Notices" onchange="updateDropStep1Button()"> <span>Notices</span></label>
+                    <label class="danger-target-item"><input type="checkbox" name="drop-target" value="faculty" data-label="Faculty" onchange="updateDropStep1Button()"> <span>Faculty</span></label>
+                    <label class="danger-target-item"><input type="checkbox" name="drop-target" value="courses" data-label="Courses" onchange="updateDropStep1Button()"> <span>Courses</span></label>
+                    <label class="danger-target-item"><input type="checkbox" name="drop-target" value="applications" data-label="Admissions Applications" onchange="updateDropStep1Button()"> <span>Admissions Applications</span></label>
+                    <label class="danger-target-item"><input type="checkbox" name="drop-target" value="password_resets" data-label="Password Resets" onchange="updateDropStep1Button()"> <span>Password Resets</span></label>
+                </div>
+
+                <label class="danger-check-box" for="drop-confirm-box-1" style="margin-top: 0.9rem;">
                     <input type="checkbox" id="drop-confirm-box-1" onchange="updateDropStep1Button()">
-                    <span><strong>Confirmation Box 1:</strong> I understand that all records will be permanently deleted and cannot be recovered.</span>
+                    <span><strong>Confirmation Box 1:</strong> I confirm I want to permanently delete all records from the selected table(s) above.</span>
                 </label>
                 <div id="drop-step1-error" class="danger-error-banner" style="display: none;"></div>
             </div>
@@ -785,9 +800,11 @@
                 <button class="close-modal" onclick="closeModal('modal-drop-db-step2')">&times;</button>
             </div>
             <form id="drop-db-step2-form" onsubmit="executeDropDatabase(event)">
+                <div id="drop-selected-summary" class="danger-selected-summary"></div>
+
                 <label class="danger-check-box" for="drop-confirm-box-2">
                     <input type="checkbox" id="drop-confirm-box-2" onchange="updateDropStep2Button()">
-                    <span><strong>Confirmation Box 2:</strong> Final confirmation — wipe the database right now.</span>
+                    <span><strong>Confirmation Box 2:</strong> Final confirmation — permanently erase the selected data right now. This cannot be undone.</span>
                 </label>
 
                 <div class="danger-math-box">
@@ -814,7 +831,7 @@
                     <div style="display: flex; gap: 0.65rem;">
                         <button type="button" class="btn btn-secondary" onclick="closeModal('modal-drop-db-step2')">Cancel</button>
                         <button type="submit" id="btn-execute-drop-db" class="btn btn-danger" disabled>
-                            <i class="fas fa-skull-crossbones"></i> Drop Database
+                            <i class="fas fa-skull-crossbones"></i> Drop Selected
                         </button>
                     </div>
                 </div>

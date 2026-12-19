@@ -3001,13 +3001,29 @@ function setDropZoneError(elId, message) {
     }
 }
 
+function getSelectedDropTargets() {
+    const checkboxes = document.querySelectorAll('input[name="drop-target"]:checked');
+    return Array.from(checkboxes).map(cb => ({
+        key: cb.value,
+        label: cb.dataset.label || cb.value
+    }));
+}
+
+function toggleAllDropTargets(checked) {
+    document.querySelectorAll('input[name="drop-target"]').forEach(cb => {
+        cb.checked = checked;
+    });
+    updateDropStep1Button();
+}
+
 function updateDropStep1Button() {
     const box1 = document.getElementById('drop-confirm-box-1');
+    const selected = getSelectedDropTargets();
     const nextBtn = document.getElementById('btn-drop-step1-next');
     if (nextBtn) {
-        nextBtn.disabled = !(box1 && box1.checked);
+        nextBtn.disabled = !(box1 && box1.checked && selected.length > 0);
     }
-    if (box1 && box1.checked) {
+    if (box1 && box1.checked && selected.length > 0) {
         setDropZoneError('drop-step1-error', '');
     }
 }
@@ -3030,6 +3046,9 @@ function openDropDatabaseStep1() {
     const box2 = document.getElementById('drop-confirm-box-2');
     const answerEl = document.getElementById('drop-math-answer');
 
+    document.querySelectorAll('input[name="drop-target"]').forEach(cb => {
+        cb.checked = false;
+    });
     if (box1) box1.checked = false;
     if (box2) box2.checked = false;
     if (answerEl) answerEl.value = '';
@@ -3069,10 +3088,21 @@ async function refreshDropMathChallenge() {
 }
 
 async function proceedToDropStep2() {
+    const selected = getSelectedDropTargets();
+    if (selected.length === 0) {
+        setDropZoneError('drop-step1-error', 'Please select at least one table to drop.');
+        return;
+    }
+
     const box1 = document.getElementById('drop-confirm-box-1');
     if (!box1 || !box1.checked) {
         setDropZoneError('drop-step1-error', 'Please check Confirmation Box 1 to proceed.');
         return;
+    }
+
+    const summaryEl = document.getElementById('drop-selected-summary');
+    if (summaryEl) {
+        summaryEl.innerHTML = `<strong>Selected to Drop:</strong> ${selected.map(s => escapeHtml(s.label)).join(', ')}`;
     }
 
     closeModal('modal-drop-db-step1');
@@ -3090,11 +3120,16 @@ function backToDropStep1() {
 
 async function executeDropDatabase(e) {
     e.preventDefault();
+    const selected = getSelectedDropTargets();
     const box1 = document.getElementById('drop-confirm-box-1');
     const box2 = document.getElementById('drop-confirm-box-2');
     const answerEl = document.getElementById('drop-math-answer');
     const execBtn = document.getElementById('btn-execute-drop-db');
 
+    if (selected.length === 0) {
+        setDropZoneError('drop-step2-error', 'No drop target selected.');
+        return;
+    }
     if (!box1 || !box1.checked) {
         setDropZoneError('drop-step2-error', 'Confirmation Box 1 is required.');
         return;
@@ -3116,7 +3151,9 @@ async function executeDropDatabase(e) {
             execBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Dropping...';
         }
 
+        const targets = selected.map(s => s.key);
         const res = await apiRequest('/api/admins/drop-database', 'POST', {
+            targets,
             confirmBox1: true,
             confirmBox2: true,
             mathAnswer: Number(mathVal),
@@ -3125,20 +3162,22 @@ async function executeDropDatabase(e) {
 
         if (res && res.success) {
             closeModal('modal-drop-db-step2');
-            state.students.allStudents = [];
-            state.students.allUnfilteredStudents = [];
-            state.students.knownClasses = [];
-            showToast(res.message || 'Database records dropped successfully.', 'success');
+            if (targets.includes('students')) {
+                state.students.allStudents = [];
+                state.students.allUnfilteredStudents = [];
+                state.students.knownClasses = [];
+            }
+            showToast(res.message || 'Selected records dropped successfully.', 'success');
             loadDashboardStats();
         }
     } catch (err) {
-        setDropZoneError('drop-step2-error', err.message || 'Failed to drop database.');
+        setDropZoneError('drop-step2-error', err.message || 'Failed to drop selected records.');
         if ((err.message || '').toLowerCase().includes('math') || (err.message || '').toLowerCase().includes('expired')) {
             await refreshDropMathChallenge();
         }
     } finally {
         if (execBtn) {
-            execBtn.innerHTML = '<i class="fas fa-skull-crossbones"></i> Drop Database';
+            execBtn.innerHTML = '<i class="fas fa-skull-crossbones"></i> Drop Selected';
             updateDropStep2Button();
         }
     }

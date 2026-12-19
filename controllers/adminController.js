@@ -298,16 +298,51 @@ async function getDangerChallenge(req, res) {
     }
 }
 
+const ALLOWED_DROP_TABLES = [
+    { key: 'students', label: 'Students' },
+    { key: 'faculty', label: 'Faculty' },
+    { key: 'courses', label: 'Courses' },
+    { key: 'notices', label: 'Notices' },
+    { key: 'applications', label: 'Admissions Applications' },
+    { key: 'password_resets', label: 'Password Resets' },
+    { key: 'audit_logs', label: 'Security Audit Logs' }
+];
+
+// FK-safe deletion order
+const DROP_EXECUTION_ORDER = [
+    'courses',
+    'students',
+    'faculty',
+    'notices',
+    'applications',
+    'password_resets',
+    'audit_logs'
+];
+
 /**
- * Drop / wipe operational database tables (Super Admin only)
- * Preserves admins, departments, and site_settings so authentication and streams stay intact.
+ * Drop / wipe selected database tables (Super Admin only)
+ * Preserves admins, departments, site_settings, and any unselected tables.
  */
 async function dropDatabase(req, res) {
     try {
-        const { confirmBox1, confirmBox2, mathAnswer, challengeToken } = req.body || {};
+        const { targets, confirmBox1, confirmBox2, mathAnswer, challengeToken } = req.body || {};
+
+        if (!Array.isArray(targets) || targets.length === 0) {
+            return error(res, 'Please select at least one table/section to drop.', 400);
+        }
+
+        const allowedKeys = new Set(ALLOWED_DROP_TABLES.map(t => t.key));
+        const requestedSet = new Set();
+        for (const t of targets) {
+            const key = String(t || '').trim();
+            if (!allowedKeys.has(key)) {
+                return error(res, `Invalid drop target specified: ${key}`, 400);
+            }
+            requestedSet.add(key);
+        }
 
         if (confirmBox1 !== true || confirmBox2 !== true) {
-            return error(res, 'Both confirmation boxes must be checked before dropping the database.', 400);
+            return error(res, 'Both confirmation boxes must be checked before dropping data.', 400);
         }
 
         if (!challengeToken || mathAnswer === undefined || mathAnswer === null || String(mathAnswer).trim() === '') {
@@ -327,22 +362,13 @@ async function dropDatabase(req, res) {
 
         const parsedAnswer = Number(String(mathAnswer).trim());
         if (!Number.isFinite(parsedAnswer) || parsedAnswer !== decoded.answer) {
-            return error(res, 'Incorrect math answer. Database was not dropped.', 400);
+            return error(res, 'Incorrect math answer. No data was dropped.', 400);
         }
 
-        // Delete in FK-safe order so child tables clear before parents
-        const tablesToClear = [
-            'courses',
-            'students',
-            'faculty',
-            'notices',
-            'applications',
-            'password_resets',
-            'audit_logs'
-        ];
-
+        const orderedTargets = DROP_EXECUTION_ORDER.filter(t => requestedSet.has(t));
         const clearedTables = [];
-        for (const table of tablesToClear) {
+
+        for (const table of orderedTargets) {
             const { error: delErr } = await supabase
                 .from(table)
                 .delete()
@@ -354,20 +380,27 @@ async function dropDatabase(req, res) {
             clearedTables.push(table);
         }
 
+        const labelMap = Object.fromEntries(ALLOWED_DROP_TABLES.map(t => [t.key, t.label]));
+        const clearedLabels = clearedTables.map(t => labelMap[t] || t);
+
         await logAudit({
             adminId: req.user.id,
             adminUsername: req.user.username,
             action: 'DROP_DATABASE',
             entityType: 'DATABASE',
             entityId: null,
-            details: `Super Admin wiped operational database tables (${clearedTables.join(', ')})`,
+            details: `Super Admin dropped selected table(s): ${clearedTables.join(', ')}`,
             req
         });
 
-        return success(res, { clearedTables }, 'Database wiped successfully. All operational records have been dropped.');
+        return success(
+            res,
+            { clearedTables, clearedLabels },
+            `Successfully dropped: ${clearedLabels.join(', ')}.`
+        );
     } catch (err) {
         console.error('[Drop Database Error]:', err);
-        return error(res, 'Failed to drop database records.', 500);
+        return error(res, 'Failed to drop selected database records.', 500);
     }
 }
 

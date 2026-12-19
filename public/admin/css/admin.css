@@ -1362,3 +1362,51 @@ textarea.form-control {
     font-size: 0.82rem;
 }
 
+.danger-target-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+}
+
+@media (max-width: 520px) {
+    .danger-target-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.danger-target-item {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.55rem 0.7rem;
+    border-radius: 6px;
+    background: #0B1120;
+    border: 1px solid #334155;
+    color: #E2E8F0;
+    font-size: 0.83rem;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.danger-target-item:hover {
+    border-color: rgba(239, 68, 68, 0.5);
+}
+
+.danger-target-item input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    accent-color: #EF4444;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.danger-selected-summary {
+    margin-bottom: 0.85rem;
+    padding: 0.65rem 0.8rem;
+    border-radius: 6px;
+    background: rgba(239, 68, 68, 0.1);
+    border: 1px solid rgba(239, 68, 68, 0.3);
+    color: #FECACA;
+    font-size: 0.84rem;
+}
+
