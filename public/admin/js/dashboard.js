@@ -164,7 +164,8 @@ function switchTab(tabId, prefetchedStatsPromise = null) {
         'applications': 'Admissions & Applications',
         'cms': 'Website Content & Image Management',
         'logs': 'Security Audit Trail & Logs',
-        'admins': 'Admin Users & Roles'
+        'admins': 'Admin Users & Roles',
+        'danger-zone': 'Danger Zone — Critical Operations'
     };
     document.getElementById('header-title-text').textContent = titleMap[tabId] || 'Admin Portal';
 
@@ -2982,6 +2983,163 @@ async function saveNewLogo() {
         if (saveBtn) {
             saveBtn.disabled = false;
             saveBtn.innerHTML = '<i class="fas fa-check"></i> Save';
+        }
+    }
+}
+
+let dropDatabaseChallengeToken = null;
+
+function setDropZoneError(elId, message) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    if (message) {
+        el.textContent = message;
+        el.style.display = 'block';
+    } else {
+        el.textContent = '';
+        el.style.display = 'none';
+    }
+}
+
+function updateDropStep1Button() {
+    const box1 = document.getElementById('drop-confirm-box-1');
+    const nextBtn = document.getElementById('btn-drop-step1-next');
+    if (nextBtn) {
+        nextBtn.disabled = !(box1 && box1.checked);
+    }
+    if (box1 && box1.checked) {
+        setDropZoneError('drop-step1-error', '');
+    }
+}
+
+function updateDropStep2Button() {
+    const box2 = document.getElementById('drop-confirm-box-2');
+    const answerEl = document.getElementById('drop-math-answer');
+    const execBtn = document.getElementById('btn-execute-drop-db');
+    const hasAnswer = answerEl && answerEl.value.trim() !== '';
+    if (execBtn) {
+        execBtn.disabled = !(box2 && box2.checked && hasAnswer && dropDatabaseChallengeToken);
+    }
+    if (box2 && box2.checked && hasAnswer) {
+        setDropZoneError('drop-step2-error', '');
+    }
+}
+
+function openDropDatabaseStep1() {
+    const box1 = document.getElementById('drop-confirm-box-1');
+    const box2 = document.getElementById('drop-confirm-box-2');
+    const answerEl = document.getElementById('drop-math-answer');
+
+    if (box1) box1.checked = false;
+    if (box2) box2.checked = false;
+    if (answerEl) answerEl.value = '';
+    dropDatabaseChallengeToken = null;
+
+    setDropZoneError('drop-step1-error', '');
+    setDropZoneError('drop-step2-error', '');
+    updateDropStep1Button();
+    updateDropStep2Button();
+    openModal('modal-drop-db-step1');
+}
+
+async function refreshDropMathChallenge() {
+    const promptEl = document.getElementById('drop-math-question');
+    const answerEl = document.getElementById('drop-math-answer');
+    dropDatabaseChallengeToken = null;
+    if (promptEl) promptEl.textContent = 'Loading...';
+    if (answerEl) answerEl.value = '';
+    updateDropStep2Button();
+
+    try {
+        const res = await apiRequest('/api/admins/danger-challenge');
+        if (res && res.success && res.data) {
+            dropDatabaseChallengeToken = res.data.challengeToken;
+            if (promptEl) {
+                promptEl.textContent = `${res.data.question} = ?`;
+            }
+            updateDropStep2Button();
+        } else {
+            if (promptEl) promptEl.textContent = 'Unavailable';
+            setDropZoneError('drop-step2-error', 'Could not load math question. Please try again.');
+        }
+    } catch (err) {
+        if (promptEl) promptEl.textContent = 'Error';
+        setDropZoneError('drop-step2-error', err.message || 'Could not load math question.');
+    }
+}
+
+async function proceedToDropStep2() {
+    const box1 = document.getElementById('drop-confirm-box-1');
+    if (!box1 || !box1.checked) {
+        setDropZoneError('drop-step1-error', 'Please check Confirmation Box 1 to proceed.');
+        return;
+    }
+
+    closeModal('modal-drop-db-step1');
+    const box2 = document.getElementById('drop-confirm-box-2');
+    if (box2) box2.checked = false;
+    setDropZoneError('drop-step2-error', '');
+    openModal('modal-drop-db-step2');
+    await refreshDropMathChallenge();
+}
+
+function backToDropStep1() {
+    closeModal('modal-drop-db-step2');
+    openModal('modal-drop-db-step1');
+}
+
+async function executeDropDatabase(e) {
+    e.preventDefault();
+    const box1 = document.getElementById('drop-confirm-box-1');
+    const box2 = document.getElementById('drop-confirm-box-2');
+    const answerEl = document.getElementById('drop-math-answer');
+    const execBtn = document.getElementById('btn-execute-drop-db');
+
+    if (!box1 || !box1.checked) {
+        setDropZoneError('drop-step2-error', 'Confirmation Box 1 is required.');
+        return;
+    }
+    if (!box2 || !box2.checked) {
+        setDropZoneError('drop-step2-error', 'Please check Confirmation Box 2.');
+        return;
+    }
+
+    const mathVal = answerEl ? answerEl.value.trim() : '';
+    if (mathVal === '' || !dropDatabaseChallengeToken) {
+        setDropZoneError('drop-step2-error', 'Please enter a valid numeric answer to the math question.');
+        return;
+    }
+
+    try {
+        if (execBtn) {
+            execBtn.disabled = true;
+            execBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Dropping...';
+        }
+
+        const res = await apiRequest('/api/admins/drop-database', 'POST', {
+            confirmBox1: true,
+            confirmBox2: true,
+            mathAnswer: Number(mathVal),
+            challengeToken: dropDatabaseChallengeToken
+        });
+
+        if (res && res.success) {
+            closeModal('modal-drop-db-step2');
+            state.students.allStudents = [];
+            state.students.allUnfilteredStudents = [];
+            state.students.knownClasses = [];
+            showToast(res.message || 'Database records dropped successfully.', 'success');
+            loadDashboardStats();
+        }
+    } catch (err) {
+        setDropZoneError('drop-step2-error', err.message || 'Failed to drop database.');
+        if ((err.message || '').toLowerCase().includes('math') || (err.message || '').toLowerCase().includes('expired')) {
+            await refreshDropMathChallenge();
+        }
+    } finally {
+        if (execBtn) {
+            execBtn.innerHTML = '<i class="fas fa-skull-crossbones"></i> Drop Database';
+            updateDropStep2Button();
         }
     }
 }

@@ -54,6 +54,11 @@
                         <i class="fas fa-users-cog"></i> Admin Accounts
                     </button>
                 </li>
+                <li class="nav-item" data-role-required="super_admin">
+                    <button onclick="switchTab('danger-zone')" class="nav-danger-btn">
+                        <i class="fas fa-exclamation-triangle"></i> Danger Zone
+                    </button>
+                </li>
             </ul>
 
             <div class="sidebar-footer">
@@ -488,6 +493,38 @@
                     </div>
                 </section>
 
+                <!-- VIEW 9: DANGER ZONE (SUPER ADMIN ONLY) -->
+                <section id="view-danger-zone" class="view-section" style="display: none;">
+                    <div class="glass-card danger-zone-card">
+                        <div class="danger-zone-header">
+                            <div class="danger-zone-icon">
+                                <i class="fas fa-exclamation-triangle"></i>
+                            </div>
+                            <div>
+                                <h2 style="font-size: 1.25rem; color: #FCA5A5; font-weight: 700; margin: 0;">Danger Zone</h2>
+                                <p style="font-size: 0.85rem; color: #CBD5E1; margin-top: 0.25rem;">
+                                    Irreversible administrative actions. Only Super Admins can access this section.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="danger-action-panel">
+                            <div class="danger-action-info">
+                                <h3><i class="fas fa-database" style="color: #F87171; margin-right: 0.45rem;"></i> Drop Database</h3>
+                                <p>
+                                    Permanently deletes all records from <strong>Students</strong>, <strong>Faculty</strong>, <strong>Courses</strong>, <strong>Notices</strong>, <strong>Admissions Applications</strong>, <strong>Password Resets</strong>, and <strong>Security Audit Logs</strong>.
+                                </p>
+                                <p class="danger-safe-note">
+                                    <i class="fas fa-shield-alt"></i> Admin login accounts, Departments (Streams), and CMS Website Content/Logo stay intact so you will not be locked out.
+                                </p>
+                            </div>
+                            <button type="button" class="btn btn-danger danger-drop-trigger" onclick="openDropDatabaseStep1()">
+                                <i class="fas fa-skull-crossbones"></i> Drop Database
+                            </button>
+                        </div>
+                    </div>
+                </section>
+
             </div>
         </main>
     </div>
@@ -709,6 +746,77 @@
                     <button type="submit" id="modal-cms-teacher-submit" class="btn btn-primary">
                         <i class="fas fa-save"></i> Save Teacher
                     </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL: Drop Database Confirmation Box 1 of 2 -->
+    <div id="modal-drop-db-step1" class="modal-overlay">
+        <div class="modal-content" style="max-width: 500px; border-color: rgba(239, 68, 68, 0.5);">
+            <div class="modal-header" style="border-bottom-color: rgba(239, 68, 68, 0.25);">
+                <h3 style="color: #FCA5A5;"><i class="fas fa-exclamation-triangle" style="margin-right: 0.45rem;"></i> Confirmation 1 of 2 — Drop Database</h3>
+                <button class="close-modal" onclick="closeModal('modal-drop-db-step1')">&times;</button>
+            </div>
+            <div style="font-size: 0.9rem; color: #CBD5E1; line-height: 1.55;">
+                <p style="margin-bottom: 0.9rem;">
+                    You are about to permanently wipe all operational data in the database (students, faculty, courses, notices, applications, and logs).
+                </p>
+                <label class="danger-check-box" for="drop-confirm-box-1">
+                    <input type="checkbox" id="drop-confirm-box-1" onchange="updateDropStep1Button()">
+                    <span><strong>Confirmation Box 1:</strong> I understand that all records will be permanently deleted and cannot be recovered.</span>
+                </label>
+                <div id="drop-step1-error" class="danger-error-banner" style="display: none;"></div>
+            </div>
+            <div style="margin-top: 1.35rem; display: flex; justify-content: flex-end; gap: 0.75rem;">
+                <button type="button" class="btn btn-secondary" onclick="closeModal('modal-drop-db-step1')">Cancel</button>
+                <button type="button" id="btn-drop-step1-next" class="btn btn-danger" onclick="proceedToDropStep2()" disabled>
+                    Continue (1/2) <i class="fas fa-arrow-right"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: Drop Database Confirmation Box 2 of 2 + Simple Math Question -->
+    <div id="modal-drop-db-step2" class="modal-overlay">
+        <div class="modal-content" style="max-width: 500px; border-color: rgba(239, 68, 68, 0.65);">
+            <div class="modal-header" style="border-bottom-color: rgba(239, 68, 68, 0.25);">
+                <h3 style="color: #FCA5A5;"><i class="fas fa-radiation" style="margin-right: 0.45rem;"></i> Confirmation 2 of 2 — Final Check</h3>
+                <button class="close-modal" onclick="closeModal('modal-drop-db-step2')">&times;</button>
+            </div>
+            <form id="drop-db-step2-form" onsubmit="executeDropDatabase(event)">
+                <label class="danger-check-box" for="drop-confirm-box-2">
+                    <input type="checkbox" id="drop-confirm-box-2" onchange="updateDropStep2Button()">
+                    <span><strong>Confirmation Box 2:</strong> Final confirmation — wipe the database right now.</span>
+                </label>
+
+                <div class="danger-math-box">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.55rem;">
+                        <label for="drop-math-answer" style="font-size: 0.85rem; color: #F8FAFC; font-weight: 600; margin: 0;">
+                            Simple Math Question *
+                        </label>
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="refreshDropMathChallenge()" title="New math question" style="padding: 0.2rem 0.5rem; font-size: 0.72rem;">
+                            <i class="fas fa-sync-alt"></i> New
+                        </button>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 0.75rem;">
+                        <span id="drop-math-question" class="danger-math-prompt">Loading...</span>
+                        <input type="number" id="drop-math-answer" class="form-control" placeholder="Enter answer" oninput="updateDropStep2Button()" required style="max-width: 150px;">
+                    </div>
+                </div>
+
+                <div id="drop-step2-error" class="danger-error-banner" style="display: none;"></div>
+
+                <div style="margin-top: 1.35rem; display: flex; justify-content: space-between; gap: 0.75rem;">
+                    <button type="button" class="btn btn-secondary" onclick="backToDropStep1()">
+                        <i class="fas fa-arrow-left"></i> Back
+                    </button>
+                    <div style="display: flex; gap: 0.65rem;">
+                        <button type="button" class="btn btn-secondary" onclick="closeModal('modal-drop-db-step2')">Cancel</button>
+                        <button type="submit" id="btn-execute-drop-db" class="btn btn-danger" disabled>
+                            <i class="fas fa-skull-crossbones"></i> Drop Database
+                        </button>
+                    </div>
                 </div>
             </form>
         </div>

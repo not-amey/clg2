@@ -1,5 +1,8 @@
 const supabase = require('../database/db');
 const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
+const { invalidateAdminCache, JWT_SECRET } = require('../middleware/auth');
 const { logAudit } = require('../utils/auditLogger');
 const { success, error } = require('../utils/response');
 
@@ -155,6 +158,7 @@ async function update(req, res) {
             .eq('id', adminId);
 
         if (updateErr) throw updateErr;
+        invalidateAdminCache(adminId);
 
         await logAudit({
             adminId: req.user.id,
@@ -196,6 +200,7 @@ async function updateStatus(req, res) {
 
         const { error: updateErr } = await supabase.from('admins').update({ status }).eq('id', adminId);
         if (updateErr) throw updateErr;
+        invalidateAdminCache(adminId);
 
         await logAudit({
             adminId: req.user.id,
@@ -232,6 +237,7 @@ async function remove(req, res) {
 
         const { error: delErr } = await supabase.from('admins').delete().eq('id', adminId);
         if (delErr) throw delErr;
+        invalidateAdminCache(adminId);
 
         await logAudit({
             adminId: req.user.id,
@@ -250,4 +256,119 @@ async function remove(req, res) {
     }
 }
 
-module.exports = { getAll, create, update, updateStatus, remove };
+/**
+ * Generate a signed simple math challenge for Danger Zone actions (Super Admin only)
+ */
+async function getDangerChallenge(req, res) {
+    try {
+        const useSubtraction = crypto.randomInt(0, 2) === 1;
+        let a = crypto.randomInt(5, 21);
+        let b = crypto.randomInt(2, 16);
+        let op = '+';
+        let answer = a + b;
+
+        if (useSubtraction) {
+            if (a < b) {
+                const tmp = a;
+                a = b;
+                b = tmp;
+            }
+            op = '-';
+            answer = a - b;
+        }
+
+        const challengeToken = jwt.sign(
+            {
+                purpose: 'danger_zone_drop_db',
+                adminId: req.user.id,
+                answer,
+                nonce: crypto.randomBytes(8).toString('hex')
+            },
+            JWT_SECRET,
+            { expiresIn: '10m' }
+        );
+
+        return success(res, {
+            question: `${a} ${op} ${b}`,
+            challengeToken
+        });
+    } catch (err) {
+        console.error('[Danger Challenge Error]:', err);
+        return error(res, 'Failed to generate verification question.', 500);
+    }
+}
+
+/**
+ * Drop / wipe operational database tables (Super Admin only)
+ * Preserves admins, departments, and site_settings so authentication and streams stay intact.
+ */
+async function dropDatabase(req, res) {
+    try {
+        const { confirmBox1, confirmBox2, mathAnswer, challengeToken } = req.body || {};
+
+        if (confirmBox1 !== true || confirmBox2 !== true) {
+            return error(res, 'Both confirmation boxes must be checked before dropping the database.', 400);
+        }
+
+        if (!challengeToken || mathAnswer === undefined || mathAnswer === null || String(mathAnswer).trim() === '') {
+            return error(res, 'Please solve the math verification question.', 400);
+        }
+
+        let decoded;
+        try {
+            decoded = jwt.verify(challengeToken, JWT_SECRET);
+        } catch (tokenErr) {
+            return error(res, 'Math challenge expired. Please refresh and try again.', 400);
+        }
+
+        if (decoded.purpose !== 'danger_zone_drop_db' || decoded.adminId !== req.user.id) {
+            return error(res, 'Invalid verification challenge for this admin session.', 403);
+        }
+
+        const parsedAnswer = Number(String(mathAnswer).trim());
+        if (!Number.isFinite(parsedAnswer) || parsedAnswer !== decoded.answer) {
+            return error(res, 'Incorrect math answer. Database was not dropped.', 400);
+        }
+
+        // Delete in FK-safe order so child tables clear before parents
+        const tablesToClear = [
+            'courses',
+            'students',
+            'faculty',
+            'notices',
+            'applications',
+            'password_resets',
+            'audit_logs'
+        ];
+
+        const clearedTables = [];
+        for (const table of tablesToClear) {
+            const { error: delErr } = await supabase
+                .from(table)
+                .delete()
+                .not('id', 'is', null);
+
+            if (delErr) {
+                throw new Error(`Failed clearing table "${table}": ${delErr.message}`);
+            }
+            clearedTables.push(table);
+        }
+
+        await logAudit({
+            adminId: req.user.id,
+            adminUsername: req.user.username,
+            action: 'DROP_DATABASE',
+            entityType: 'DATABASE',
+            entityId: null,
+            details: `Super Admin wiped operational database tables (${clearedTables.join(', ')})`,
+            req
+        });
+
+        return success(res, { clearedTables }, 'Database wiped successfully. All operational records have been dropped.');
+    } catch (err) {
+        console.error('[Drop Database Error]:', err);
+        return error(res, 'Failed to drop database records.', 500);
+    }
+}
+
+module.exports = { getAll, create, update, updateStatus, remove, getDangerChallenge, dropDatabase };
