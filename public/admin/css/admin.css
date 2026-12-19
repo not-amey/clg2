@@ -349,6 +349,29 @@ body {
     color: #F8FAFC;
 }
 
+.stat-info h3.stat-loading {
+    width: 3.5rem;
+    height: 1.6rem;
+    margin-bottom: 0.25rem;
+    border-radius: 4px;
+    color: transparent;
+    background: linear-gradient(90deg, #1E293B 25%, #334155 50%, #1E293B 75%);
+    background-size: 200% 100%;
+    animation: statShimmer 1.2s infinite linear;
+}
+
+@keyframes statShimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .stat-info h3.stat-loading {
+        animation: none;
+        background: #1E293B;
+    }
+}
+
 .stat-info p {
     font-size: 0.85rem;
     color: #94A3B8;
@@ -1144,5 +1167,61 @@ textarea.form-control {
     margin-right: 0.45rem;
     color: #60A5FA;
     font-size: 0.78rem;
+}
+
+.group-header-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.group-header-left {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+
+.group-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.class-export-btn {
+    padding: 0.28rem 0.6rem !important;
+    font-size: 0.74rem !important;
+    background: #0F172A !important;
+    border: 1px solid #334155 !important;
+    color: #E2E8F0 !important;
+}
+
+.class-export-btn:hover {
+    background: #1E293B !important;
+    border-color: #475569 !important;
+    color: #FFFFFF !important;
+}
+
+.table-group-columns th,
+.table-group-columns td {
+    background: #162032 !important;
+    padding: 0.55rem 1.25rem !important;
+    font-size: 0.7rem !important;
+    font-weight: 700 !important;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: #94A3B8 !important;
+    border-bottom: 1px solid #334155 !important;
+}
+
+.roll-preview-input[readonly] {
+    background: #0B1120;
+    border-color: #1E293B;
+    color: #93C5FD;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    cursor: default;
 }
 

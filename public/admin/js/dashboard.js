@@ -6,7 +6,7 @@ let state = {
     currentTab: 'dashboard',
     departments: [],
     facultyList: [],
-    students: { page: 1, limit: 200, totalPages: 1, search: '', standard: '', stream: '', division: '', status: '', sortBy: null, sortOrder: 'asc', allStudents: [], knownClasses: [], collapsedGroups: new Set() },
+    students: { page: 1, limit: 200, totalPages: 1, search: '', standard: '', stream: '', division: '', status: '', sortBy: null, sortOrder: 'asc', allStudents: [], allUnfilteredStudents: [], knownClasses: [], collapsedGroups: new Set() },
     faculty: { page: 1, limit: 10, totalPages: 1, search: '', dept: '', status: '' },
     courses: { page: 1, limit: 10, totalPages: 1, search: '', dept: '' },
     notices: { page: 1, limit: 10, totalPages: 1, search: '', category: '', target: '' },
@@ -282,6 +282,73 @@ function buildStudentRollPrefix(std, stream, div) {
     return (streamMap[stream] || '') + (stdMap[std] || '') + (divMap[(div || '').toUpperCase()] || '');
 }
 
+function getNextRollNumberForClass(std, stream, div) {
+    const prefix = buildStudentRollPrefix(std, stream, div);
+    if (!std || !stream || !div) {
+        return prefix;
+    }
+
+    const pool = (state.students.allUnfilteredStudents && state.students.allUnfilteredStudents.length > 0)
+        ? state.students.allUnfilteredStudents
+        : (state.students.allStudents || []);
+
+    const prefixUpper = prefix.toUpperCase();
+    let maxNum = 0;
+    let padWidth = 2;
+
+    pool.forEach(s => {
+        const r = (s.roll_number || '').toString().trim();
+        if (r.toUpperCase().startsWith(prefixUpper)) {
+            const tail = r.slice(prefix.length);
+            if (/^\d+$/.test(tail)) {
+                const n = parseInt(tail, 10);
+                if (n > maxNum) maxNum = n;
+                if (tail.length > padWidth) padWidth = tail.length;
+            }
+        }
+    });
+
+    const nextNum = maxNum > 0 ? maxNum + 1 : 1;
+    return prefix + String(nextNum).padStart(padWidth, '0');
+}
+
+function setRollPreviewLock(locked) {
+    const rollInput = document.getElementById('modal-student-roll');
+    const toggleBtn = document.getElementById('btn-toggle-roll-edit');
+    const hintEl = document.getElementById('roll-number-hint');
+    if (!rollInput) return;
+
+    rollInput.readOnly = locked;
+    if (toggleBtn) {
+        toggleBtn.innerHTML = locked
+            ? '<i class="fas fa-edit"></i> Edit'
+            : '<i class="fas fa-lock"></i> Auto';
+        toggleBtn.title = locked
+            ? 'Unlock to manually edit Roll Number'
+            : 'Lock back to auto-generated preview';
+    }
+    if (hintEl) {
+        hintEl.textContent = locked
+            ? 'Auto-generated preview (next number after last in class). Click Edit to customize.'
+            : 'Manual edit mode active. Click Auto to restore auto-generated roll number.';
+    }
+}
+
+function toggleRollNumberEdit() {
+    const rollInput = document.getElementById('modal-student-roll');
+    if (!rollInput) return;
+
+    const currentlyLocked = rollInput.readOnly;
+    if (currentlyLocked) {
+        setRollPreviewLock(false);
+        rollInput.focus();
+        rollInput.select();
+    } else {
+        setRollPreviewLock(true);
+        updateAutoRollNumber();
+    }
+}
+
 function updateAutoRollNumber() {
     const rollInput = document.getElementById('modal-student-roll');
     if (!rollInput) return;
@@ -290,23 +357,41 @@ function updateAutoRollNumber() {
     const stream = document.getElementById('modal-student-stream')?.value || '';
     const div = document.getElementById('modal-student-division')?.value || '';
 
-    const newPrefix = buildStudentRollPrefix(std, stream, div);
-    const prevPrefix = rollInput.dataset.autoPrefix || '';
-    const currentVal = (rollInput.value || '').trim();
+    const studentId = document.getElementById('student-id')?.value || '';
+    const originalClass = rollInput.dataset.originalClass || '';
+    const originalRoll = rollInput.dataset.originalRoll || '';
+    const currentClass = `${std}|${stream}|${div}`;
 
-    let suffix = '';
-    if (prevPrefix && currentVal.toUpperCase().startsWith(prevPrefix.toUpperCase())) {
-        suffix = currentVal.slice(prevPrefix.length);
-    } else if (/^\d+$/.test(currentVal)) {
-        suffix = currentVal;
-    } else if (/^[CSA](?:11|12)[1-5](\d*)$/i.test(currentVal)) {
-        suffix = currentVal.replace(/^[CSA](?:11|12)[1-5]/i, '');
-    } else if (currentVal && !newPrefix) {
-        suffix = currentVal;
+    // If user manually unlocked Edit mode, only adjust prefix when they change class
+    if (!rollInput.readOnly) {
+        const newPrefix = buildStudentRollPrefix(std, stream, div);
+        const prevPrefix = rollInput.dataset.autoPrefix || '';
+        const currentVal = (rollInput.value || '').trim();
+        let suffix = '';
+        if (prevPrefix && currentVal.toUpperCase().startsWith(prevPrefix.toUpperCase())) {
+            suffix = currentVal.slice(prevPrefix.length);
+        } else if (/^\d+$/.test(currentVal)) {
+            suffix = currentVal;
+        } else if (/^[CSA](?:11|12)[1-5](\d*)$/i.test(currentVal)) {
+            suffix = currentVal.replace(/^[CSA](?:11|12)[1-5]/i, '');
+        }
+        if (newPrefix || suffix) {
+            rollInput.value = newPrefix + suffix;
+        }
+        rollInput.dataset.autoPrefix = newPrefix;
+        return;
     }
 
-    rollInput.value = newPrefix + suffix;
-    rollInput.dataset.autoPrefix = newPrefix;
+    // Preview (locked) mode: preserve existing student's roll if class wasn't changed
+    if (studentId && originalRoll && currentClass === originalClass) {
+        rollInput.value = originalRoll;
+        rollInput.dataset.autoPrefix = buildStudentRollPrefix(std, stream, div);
+        return;
+    }
+
+    const generated = getNextRollNumberForClass(std, stream, div);
+    rollInput.value = generated;
+    rollInput.dataset.autoPrefix = buildStudentRollPrefix(std, stream, div);
 }
 
 function handleStandardChange(skipRollUpdate = false) {
@@ -550,6 +635,9 @@ async function loadStudents(page = 1) {
 
         state.students.allStudents = res.data || [];
         const isUnfiltered = !search && !standard && !stream && !division && !status;
+        if (isUnfiltered) {
+            state.students.allUnfilteredStudents = res.data || [];
+        }
         if (isUnfiltered || state.students.knownClasses.length === 0) {
             updateKnownClasses(state.students.allStudents, res.meta?.totalItems);
         }
@@ -828,17 +916,43 @@ function renderStudentTable(students) {
             html += `
             <tr class="table-group-header" onclick="toggleClassGroup('${g.key}')" title="Click to ${isCollapsed ? 'expand' : 'collapse'} ${g.label}" style="background: rgba(30, 41, 59, 0.75);">
                 <td colspan="8" style="padding: 0.65rem 1.25rem; font-weight: 700; color: #93C5FD; border-top: 1px solid #334155; border-bottom: 1px solid #334155;">
-                    <i class="fas ${chevronIcon} group-chevron"></i>
-                    <i class="fas fa-layer-group" style="margin-right: 0.5rem; color: #60A5FA;"></i>
-                    ${g.label}
-                    <span class="badge" style="background: #0F172A; border: 1px solid #334155; color: #94A3B8; font-size: 0.72rem; margin-left: 0.6rem; font-weight: 500;">
-                        ${groupStudents.length} student${groupStudents.length === 1 ? '' : 's'}
-                    </span>
+                    <div class="group-header-bar">
+                        <div class="group-header-left">
+                            <i class="fas ${chevronIcon} group-chevron"></i>
+                            <i class="fas fa-layer-group" style="margin-right: 0.5rem; color: #60A5FA;"></i>
+                            <span>${g.label}</span>
+                            <span class="badge" style="background: #0F172A; border: 1px solid #334155; color: #94A3B8; font-size: 0.72rem; margin-left: 0.5rem; font-weight: 500;">
+                                ${groupStudents.length} student${groupStudents.length === 1 ? '' : 's'}
+                            </span>
+                        </div>
+                        ${groupStudents.length > 0 ? `
+                        <div class="group-header-actions" onclick="event.stopPropagation();">
+                            <button type="button" class="btn btn-sm class-export-btn" onclick="downloadClassExcel('${g.std}', '${g.stream}', '${g.div}')" title="Download ${g.label} Excel (without documents)" aria-label="Download ${g.label} Excel">
+                                <i class="fas fa-file-excel" style="color: #4ADE80;"></i> Excel
+                            </button>
+                            <button type="button" class="btn btn-sm class-export-btn" onclick="downloadClassPDF('${g.std}', '${g.stream}', '${g.div}')" title="Download ${g.label} PDF (without documents)" aria-label="Download ${g.label} PDF">
+                                <i class="fas fa-file-pdf" style="color: #F87171;"></i> PDF
+                            </button>
+                        </div>
+                        ` : ''}
+                    </div>
                 </td>
             </tr>
             `;
 
             if (!isCollapsed) {
+                html += `
+                <tr class="table-group-columns">
+                    <th>Roll Number</th>
+                    <th>Student Info</th>
+                    <th>Standard</th>
+                    <th>Stream</th>
+                    <th>Division</th>
+                    <th>Status</th>
+                    <th>Document</th>
+                    <th>Actions</th>
+                </tr>
+                `;
                 if (groupStudents.length > 0) {
                     html += groupStudents.map(renderStudentRow).join('');
                 } else {
@@ -868,16 +982,40 @@ function renderStudentTable(students) {
         html += `
         <tr class="table-group-header" onclick="toggleClassGroup('${otherKey}')" title="Click to ${isCollapsed ? 'expand' : 'collapse'} Other Students" style="background: rgba(30, 41, 59, 0.75);">
             <td colspan="8" style="padding: 0.65rem 1.25rem; font-weight: 700; color: #93C5FD; border-top: 1px solid #334155; border-bottom: 1px solid #334155;">
-                <i class="fas ${chevronIcon} group-chevron"></i>
-                <i class="fas fa-layer-group" style="margin-right: 0.5rem; color: #60A5FA;"></i>
-                Other Students
-                <span class="badge" style="background: #0F172A; border: 1px solid #334155; color: #94A3B8; font-size: 0.72rem; margin-left: 0.6rem; font-weight: 500;">
-                    ${otherStudents.length} student${otherStudents.length === 1 ? '' : 's'}
-                </span>
+                <div class="group-header-bar">
+                    <div class="group-header-left">
+                        <i class="fas ${chevronIcon} group-chevron"></i>
+                        <i class="fas fa-layer-group" style="margin-right: 0.5rem; color: #60A5FA;"></i>
+                        <span>Other Students</span>
+                        <span class="badge" style="background: #0F172A; border: 1px solid #334155; color: #94A3B8; font-size: 0.72rem; margin-left: 0.5rem; font-weight: 500;">
+                            ${otherStudents.length} student${otherStudents.length === 1 ? '' : 's'}
+                        </span>
+                    </div>
+                    <div class="group-header-actions" onclick="event.stopPropagation();">
+                        <button type="button" class="btn btn-sm class-export-btn" onclick="downloadClassExcel('OTHER', '', '')" title="Download Other Students Excel (without documents)" aria-label="Download Other Students Excel">
+                            <i class="fas fa-file-excel" style="color: #4ADE80;"></i> Excel
+                        </button>
+                        <button type="button" class="btn btn-sm class-export-btn" onclick="downloadClassPDF('OTHER', '', '')" title="Download Other Students PDF (without documents)" aria-label="Download Other Students PDF">
+                            <i class="fas fa-file-pdf" style="color: #F87171;"></i> PDF
+                        </button>
+                    </div>
+                </div>
             </td>
         </tr>
         `;
         if (!isCollapsed) {
+            html += `
+            <tr class="table-group-columns">
+                <th>Roll Number</th>
+                <th>Student Info</th>
+                <th>Standard</th>
+                <th>Stream</th>
+                <th>Division</th>
+                <th>Status</th>
+                <th>Document</th>
+                <th>Actions</th>
+            </tr>
+            `;
             html += otherStudents.map(renderStudentRow).join('');
         }
         renderedCount += otherStudents.length;
@@ -907,7 +1045,10 @@ function openStudentModal(id = null) {
     if (rollInput) {
         rollInput.value = '';
         rollInput.dataset.autoPrefix = '';
+        rollInput.dataset.originalRoll = '';
+        rollInput.dataset.originalClass = '';
     }
+    setRollPreviewLock(true);
 
     const bloodSelect = document.getElementById('modal-student-blood');
     if (bloodSelect) bloodSelect.value = '';
@@ -954,12 +1095,22 @@ function openStudentModal(id = null) {
                     rollInput.value = currentRoll;
                     const expectedPrefix = buildStudentRollPrefix(stdVal, streamVal, divVal);
                     rollInput.dataset.autoPrefix = (expectedPrefix && currentRoll.toUpperCase().startsWith(expectedPrefix.toUpperCase())) ? expectedPrefix : '';
+                    rollInput.dataset.originalRoll = currentRoll;
+                    rollInput.dataset.originalClass = `${stdVal}|${streamVal || ''}|${divVal}`;
                 }
+                setRollPreviewLock(true);
 
                 populateYearPicker(s.enrollment_year);
                 document.getElementById('modal-student-status').value = s.status || 'active';
             }
         });
+    } else if (!state.students.allUnfilteredStudents || state.students.allUnfilteredStudents.length === 0) {
+        apiRequest(`/api/students?limit=200`).then(res => {
+            if (res.success) {
+                state.students.allUnfilteredStudents = res.data || [];
+                updateAutoRollNumber();
+            }
+        }).catch(() => {});
     }
 
     openModal('modal-student');
@@ -1441,6 +1592,306 @@ async function downloadStudentPDF(id) {
     doc.text('This is a computer-generated document from Shriman G. R. Warange Junior College portal.', pageWidth / 2, footerY, { align: 'center' });
 
     const fileName = formatStudentFileName(d.fullName, d.rollNumber, 'pdf');
+    doc.save(fileName);
+    showToast(`Downloaded ${fileName}`, 'success');
+}
+
+function getClassStudentsForExport(std, stream, div) {
+    const all = state.students.allStudents || [];
+    const standards = ['11th', '12th'];
+    const streams = ['Science', 'Commerce', 'Arts'];
+    const divisions = ['A', 'B', 'C', 'D', 'E'];
+
+    let matched = [];
+    if (std === 'OTHER') {
+        matched = all.filter(s => {
+            const sStd = (s.standard || ((s.semester === 12 || s.semester === 2) ? '12th' : '11th')).toLowerCase();
+            const sStrm = (s.stream || s.department_name || '').toLowerCase();
+            const sDiv = (s.division || 'A').toUpperCase();
+            return !(standards.some(x => x.toLowerCase() === sStd) &&
+                     streams.some(x => x.toLowerCase() === sStrm) &&
+                     divisions.includes(sDiv));
+        });
+    } else {
+        matched = all.filter(s => {
+            const sStd = s.standard || ((s.semester === 12 || s.semester === 2) ? '12th' : '11th');
+            const sStrm = s.stream || s.department_name || '';
+            const sDiv = (s.division || 'A').toUpperCase();
+            return sStd.toLowerCase() === std.toLowerCase() &&
+                   sStrm.toLowerCase() === stream.toLowerCase() &&
+                   sDiv === div.toUpperCase();
+        });
+    }
+
+    matched.sort(compareRollNumbers);
+    return matched;
+}
+
+function formatClassFileName(std, stream, div, ext) {
+    if (std === 'OTHER') return `Other_Students.${ext}`;
+    const clean = val => String(val || '').trim().replace(/\s+/g, '_').replace(/[/\\?%*:|"<>]/g, '');
+    return `${clean(std)}_${clean(stream)}_Div_${clean(div)}_Students.${ext}`;
+}
+
+async function downloadClassExcel(std, stream, div) {
+    const list = getClassStudentsForExport(std, stream, div);
+    if (list.length === 0) {
+        showToast('No students found in this class to export.', 'warning');
+        return;
+    }
+
+    const classLabel = std === 'OTHER' ? 'Other Students' : `${std} — ${stream} — Div ${div}`;
+    const fileName = formatClassFileName(std, stream, div, 'xlsx');
+    const headers = ['Sr. No.', 'Roll Number', 'Student Name', 'Standard', 'Stream', 'Division', 'Blood Group', 'Phone Number', 'Email Address', 'Status'];
+
+    const rowsData = list.map((s, idx) => {
+        const d = getStudentDownloadData(s);
+        return [
+            idx + 1,
+            d.rollNumber,
+            d.fullName,
+            d.standard,
+            d.stream,
+            d.division,
+            d.bloodGroup,
+            d.phone,
+            d.email,
+            d.status
+        ];
+    });
+
+    if (typeof ExcelJS !== 'undefined') {
+        try {
+            showToast(`Preparing Excel for ${classLabel}...`, 'info');
+            const workbook = new ExcelJS.Workbook();
+            const worksheet = workbook.addWorksheet('Class Students');
+            worksheet.columns = [
+                { width: 9 },
+                { width: 16 },
+                { width: 26 },
+                { width: 11 },
+                { width: 14 },
+                { width: 10 },
+                { width: 14 },
+                { width: 16 },
+                { width: 28 },
+                { width: 12 }
+            ];
+
+            const titleRow = worksheet.addRow(['SHRIMAN G. R. WARANGE JUNIOR COLLEGE']);
+            worksheet.mergeCells('A1:J1');
+            titleRow.font = { bold: true, size: 13, color: { argb: 'FFFFFFFF' } };
+            titleRow.alignment = { horizontal: 'center', vertical: 'middle' };
+            titleRow.height = 24;
+            titleRow.eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } }; });
+
+            const subRow = worksheet.addRow([`CLASS STUDENT ROSTER: ${classLabel.toUpperCase()}  |  TOTAL STUDENTS: ${list.length}`]);
+            worksheet.mergeCells('A2:J2');
+            subRow.font = { bold: false, size: 10, color: { argb: 'FFCBD5E1' } };
+            subRow.alignment = { horizontal: 'center', vertical: 'middle' };
+            subRow.height = 19;
+            subRow.eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } }; });
+
+            worksheet.addRow([]);
+
+            const headerRow = worksheet.addRow(headers);
+            headerRow.font = { bold: true, size: 10, color: { argb: 'FF1E3A8A' } };
+            headerRow.height = 21;
+            headerRow.eachCell(c => {
+                c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+                c.alignment = { vertical: 'middle', horizontal: 'left' };
+                c.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
+            });
+
+            rowsData.forEach((rowVals, i) => {
+                const r = worksheet.addRow(rowVals);
+                r.height = 19;
+                const rowBg = i % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF';
+                r.eachCell((c, colNum) => {
+                    c.font = { size: 10, bold: colNum === 2 || colNum === 3, color: { argb: 'FF0F172A' } };
+                    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: rowBg } };
+                    c.alignment = { vertical: 'middle', horizontal: colNum === 1 ? 'center' : 'left' };
+                    c.border = {
+                        top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+                        bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+                        left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+                        right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
+                    };
+                });
+            });
+
+            const buffer = await workbook.xlsx.writeBuffer();
+            const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+            const blobUrl = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = blobUrl;
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+            showToast(`Downloaded ${fileName}`, 'success');
+            return;
+        } catch (err) {
+            console.warn('ExcelJS class export error, falling back to SheetJS:', err);
+        }
+    }
+
+    if (typeof XLSX === 'undefined') {
+        showToast('Excel library not loaded. Please refresh.', 'error');
+        return;
+    }
+
+    const aoa = [
+        ['SHRIMAN G. R. WARANGE JUNIOR COLLEGE'],
+        [`CLASS STUDENT ROSTER: ${classLabel.toUpperCase()} | TOTAL STUDENTS: ${list.length}`],
+        [],
+        headers,
+        ...rowsData
+    ];
+    const worksheet = XLSX.utils.aoa_to_sheet(aoa);
+    worksheet['!cols'] = [{ wch: 8 }, { wch: 15 }, { wch: 24 }, { wch: 10 }, { wch: 13 }, { wch: 10 }, { wch: 13 }, { wch: 15 }, { wch: 26 }, { wch: 11 }];
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Class Students');
+    XLSX.writeFile(workbook, fileName);
+    showToast(`Downloaded ${fileName}`, 'success');
+}
+
+async function downloadClassPDF(std, stream, div) {
+    const list = getClassStudentsForExport(std, stream, div);
+    if (list.length === 0) {
+        showToast('No students found in this class to export.', 'warning');
+        return;
+    }
+
+    const jsPDFClass = (window.jspdf && window.jspdf.jsPDF) || window.jsPDF;
+    if (!jsPDFClass) {
+        showToast('PDF library not loaded. Please refresh.', 'error');
+        return;
+    }
+
+    const classLabel = std === 'OTHER' ? 'Other Students' : `${std} — ${stream} — Div ${div}`;
+    const doc = new jsPDFClass({
+        orientation: 'landscape',
+        unit: 'mm',
+        format: 'a4'
+    });
+
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const margin = 12;
+    const contentWidth = pageWidth - (margin * 2); // 273mm
+
+    const cols = [
+        { label: '#', width: 10 },
+        { label: 'Roll No.', width: 26 },
+        { label: 'Student Name', width: 52 },
+        { label: 'Std', width: 16 },
+        { label: 'Stream', width: 24 },
+        { label: 'Div', width: 14 },
+        { label: 'Blood Group', width: 18 },
+        { label: 'Phone Number', width: 33 },
+        { label: 'Email Address', width: 60 },
+        { label: 'Status', width: 20 }
+    ];
+
+    const drawHeader = (startY) => {
+        doc.setFillColor(30, 41, 59);
+        doc.rect(margin, startY, contentWidth, 18, 'F');
+
+        doc.setTextColor(255, 255, 255);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(12);
+        doc.text('SHRIMAN G. R. WARANGE JUNIOR COLLEGE', pageWidth / 2, startY + 7, { align: 'center' });
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.5);
+        doc.setTextColor(203, 213, 225);
+        doc.text(
+            `Class Roster: ${classLabel}   •   Total Students: ${list.length}   •   Generated: ${new Date().toLocaleDateString('en-IN')}`,
+            pageWidth / 2,
+            startY + 13.5,
+            { align: 'center' }
+        );
+
+        const colBarY = startY + 21;
+        doc.setFillColor(226, 232, 240);
+        doc.setDrawColor(203, 213, 225);
+        doc.rect(margin, colBarY, contentWidth, 8, 'FD');
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8);
+        doc.setTextColor(30, 58, 138);
+
+        let x = margin;
+        cols.forEach(c => {
+            doc.text(c.label, x + 2, colBarY + 5.3);
+            x += c.width;
+        });
+
+        return colBarY + 8;
+    };
+
+    const rowHeight = 7.5;
+    let y = drawHeader(12);
+
+    list.forEach((s, idx) => {
+        if (y + rowHeight > pageHeight - 14) {
+            doc.addPage();
+            y = drawHeader(12);
+        }
+
+        const d = getStudentDownloadData(s);
+        const vals = [
+            String(idx + 1),
+            d.rollNumber,
+            d.fullName,
+            d.standard,
+            d.stream,
+            d.division,
+            d.bloodGroup,
+            d.phone,
+            d.email,
+            d.status
+        ];
+
+        if (idx % 2 === 1) {
+            doc.setFillColor(248, 250, 252);
+            doc.rect(margin, y, contentWidth, rowHeight, 'F');
+        }
+        doc.setDrawColor(226, 232, 240);
+        doc.line(margin, y + rowHeight, margin + contentWidth, y + rowHeight);
+
+        doc.setFontSize(8);
+        doc.setTextColor(15, 23, 42);
+
+        let x = margin;
+        cols.forEach((c, colIdx) => {
+            doc.setFont('helvetica', colIdx === 1 || colIdx === 2 ? 'bold' : 'normal');
+            const rawText = String(vals[colIdx] || '');
+            const clipped = doc.splitTextToSize(rawText, c.width - 3)[0] || '';
+            doc.text(clipped, x + 2, y + 5.1);
+            x += c.width;
+        });
+
+        y += rowHeight;
+    });
+
+    const totalPages = doc.internal.getNumberOfPages();
+    for (let p = 1; p <= totalPages; p++) {
+        doc.setPage(p);
+        doc.setFont('helvetica', 'italic');
+        doc.setFontSize(7.5);
+        doc.setTextColor(148, 163, 184);
+        doc.text(
+            `Shriman G. R. Warange Junior College • ${classLabel} • Page ${p} of ${totalPages}`,
+            pageWidth / 2,
+            pageHeight - 6,
+            { align: 'center' }
+        );
+    }
+
+    const fileName = formatClassFileName(std, stream, div, 'pdf');
     doc.save(fileName);
     showToast(`Downloaded ${fileName}`, 'success');
 }

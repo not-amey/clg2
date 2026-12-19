@@ -584,8 +584,13 @@
                     </div>
                     <div class="form-group">
                         <label>Roll Number *</label>
-                        <input type="text" id="modal-student-roll" name="roll_number" class="form-control" placeholder="C12167" required>
-                        <small style="color: var(--text-muted); font-size: 0.73rem; margin-top: 0.25rem; display: block;">Auto-prefixed by Stream (C/S/A), Standard (11/12), &amp; Division (1–5)</small>
+                        <div style="display: flex; gap: 0.45rem; align-items: center;">
+                            <input type="text" id="modal-student-roll" name="roll_number" class="form-control roll-preview-input" placeholder="C12167" readonly required>
+                            <button type="button" id="btn-toggle-roll-edit" class="btn btn-sm btn-secondary" onclick="toggleRollNumberEdit()" style="white-space: nowrap; height: 40px;" title="Unlock to manually edit Roll Number">
+                                <i class="fas fa-edit"></i> Edit
+                            </button>
+                        </div>
+                        <small id="roll-number-hint" style="color: var(--text-muted); font-size: 0.73rem; margin-top: 0.25rem; display: block;">Auto-generated preview. Click Edit to customize.</small>
                     </div>
                     <div class="form-group">
                         <label>Status *</label>
